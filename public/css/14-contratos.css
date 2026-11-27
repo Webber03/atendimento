@@ -447,8 +447,8 @@ body.no-aberta .toast { z-index: 10060; }
   font-size: 0.8rem; font-variant-numeric: tabular-nums;
 }
 .pp-row > span { min-width: 0; }
-.pp-tabela-lista .pp-row { grid-template-columns: 118px minmax(140px, 1.4fr) minmax(140px, 1.3fr) minmax(100px, 1fr) minmax(100px, 1fr) 200px 92px 112px; }
-.pp-tabela-lista.pp-com-check .pp-row { grid-template-columns: 32px 118px minmax(140px, 1.4fr) minmax(140px, 1.3fr) minmax(100px, 1fr) minmax(100px, 1fr) 200px 92px 112px; }
+.pp-tabela-lista .pp-row { grid-template-columns: 118px minmax(130px, 1.3fr) minmax(110px, 1fr) minmax(90px, 0.9fr) minmax(90px, 0.9fr) 200px minmax(120px, 1.4fr) 92px 112px; }
+.pp-tabela-lista.pp-com-check .pp-row { grid-template-columns: 32px 118px minmax(130px, 1.3fr) minmax(110px, 1fr) minmax(90px, 0.9fr) minmax(90px, 0.9fr) 200px minmax(120px, 1.4fr) 92px 112px; }
 .pp-tabela-lista .pp-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pp-tabela-grupo .pp-row { grid-template-columns: 36px minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 2.6fr) 120px 90px; }
 .pp-tabela-grupo.pp-com-check .pp-row { grid-template-columns: 32px 36px minmax(0, 2fr) minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 2.6fr) 120px 90px; }
@@ -657,3 +657,15 @@ body.ao-aberto .toast { z-index: 10060; }
 .cl-cor::-webkit-color-swatch-wrapper { padding: 0; }
 .cl-cor::-webkit-color-swatch { border: 0; border-radius: 5px; }
 .cl-cor:focus-visible { outline: 2px solid var(--y, #f7cb45); outline-offset: 2px; }
+
+/* Última observação do contrato (lista) */
+.pp-obs { font-size: 0.75rem; color: #d4d4d8; }
+.pp-obs-vazia { color: var(--color-muted); }
+/* Nº da proposta exigido para PAGO (modal) */
+.ao-propostas { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid rgba(247, 203, 69, 0.35); border-radius: 10px; background: rgba(247, 203, 69, 0.05); }
+.ao-propostas > strong { font-size: 0.8rem; }
+.ao-propostas-linha { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); gap: 10px; align-items: center; font-size: 0.8rem; }
+.ao-propostas-linha .form-input[aria-invalid="true"] { border-color: #ef4444; }
+.ao-propostas[hidden], .ao-propostas-linha[hidden] { display: none; }
+.pp-tipo strong { display: block; font-size: 0.72rem; letter-spacing: 0.02em; overflow: hidden; text-overflow: ellipsis; }
+.pp-tipo small { display: block; color: var(--color-muted); font-size: 0.72rem; overflow: hidden; text-overflow: ellipsis; }

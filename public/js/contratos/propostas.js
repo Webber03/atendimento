@@ -33,6 +33,11 @@ function ppPodeMover() {
   const u = typeof getUser === 'function' ? getUser() : null;
   return !!u && ['admin', 'operacional'].includes(u.role);
 }
+// Tipo sempre visível; embaixo o nº do contrato (port) ou da proposta no banco
+function ppCelTipo(c) {
+  const num = c.numero_contrato ? `nº ${ppEsc(c.numero_contrato)}` : c.numero_proposta ? `proposta ${ppEsc(c.numero_proposta)}` : '';
+  return `<span role="cell" class="pp-tipo"><strong>${ppEsc(c.tipo || '—')}</strong>${num ? `<small>${num}</small>` : ''}</span>`;
+}
 function ppStatusClasse(nome) {
   return nome === 'PAGO' ? 'pp-st pp-st-pago' : nome === 'CANCELADO' ? 'pp-st pp-st-cancelado' : 'pp-st';
 }
@@ -199,8 +204,8 @@ function ppHtmlLista(d) {
     <div class="pp-row pp-row-head" role="row">
       ${mover ? `<span role="columnheader"><label class="pp-check"><input type="checkbox" data-acao="todos" ${todos ? 'checked' : ''} aria-label="Selecionar todos os contratos da página"></label></span>` : ''}
       <span role="columnheader">Operação</span><span role="columnheader">Cliente</span>
-      <span role="columnheader">Contrato</span><span role="columnheader">Banco</span>
-      <span role="columnheader">Consultor</span><span role="columnheader">Status</span>
+      <span role="columnheader">Tipo</span><span role="columnheader">Banco</span>
+      <span role="columnheader">Consultor</span><span role="columnheader">Status</span><span role="columnheader">Observação</span>
       <span role="columnheader" class="pp-num">Parcela</span><span role="columnheader" class="pp-num">Saldo / liberado</span>
     </div>
     ${d.linhas.map(l => {
@@ -210,10 +215,11 @@ function ppHtmlLista(d) {
         ${mover ? `<span role="cell"><label class="pp-check"><input type="checkbox" data-contrato="${l.id}" data-op="${l.operacao_id}" ${sel ? 'checked' : ''} aria-label="Selecionar ${ppEsc(l.cliente)} · ${contrato}"></label></span>` : ''}
         <span role="cell" class="pp-cliente"><button type="button" class="pp-link" data-abrir="${l.operacao_id}">${ppEsc(l.codigo)}</button><small>${ppData(l.operacao_em, true)} · ${ppEsc(l.produto || '')}${l.canal_venda ? ' · ' + ppEsc(l.canal_venda) : ''}</small></span>
         <span role="cell" class="pp-cliente"><strong>${ppEsc(l.cliente)}</strong><small>${ppEsc(typeof formatCpf === 'function' ? formatCpf(l.cpf) : l.cpf)}</small></span>
-        <span role="cell">${contrato}</span>
+        ${ppCelTipo(l)}
         <span role="cell">${ppEsc(l.banco || '—')}</span>
         <span role="cell">${ppEsc(l.consultor || '—')}</span>
         <span role="cell"><span class="${ppStatusClasse(l.status)}"${stCorAttr(l.status_cor)}>${ppEsc(l.status)}</span>${l.data_liberacao ? ` <small class="pp-liberado">em ${ppData(String(l.data_liberacao).slice(0, 10) + 'T12:00:00')}</small>` : ''}</span>
+        <span role="cell" class="pp-obs"${l.ultima_obs ? ` title="${ppEsc(l.ultima_obs)}"` : ''}>${l.ultima_obs ? ppEsc(l.ultima_obs) : '<span class="pp-obs-vazia">—</span>'}</span>
         <span role="cell" class="pp-num">${l.parcela != null ? ppMoeda(l.parcela) : '—'}</span>
         <span role="cell" class="pp-num">${l.tipo === 'PORTABILIDADE' ? ppMoeda(l.saldo_devedor) : ppMoeda(l.valor_liberado)}</span>
       </div>`;
@@ -244,7 +250,7 @@ function ppHtmlGrupo(d) {
       const chips = Object.entries(porStatus).map(([s, n]) => `<span class="${ppStatusClasse(s)}"${stCorAttr(corDe[s])}>${n} ${ppEsc(s)}</span>`).join('');
       const filhos = aberto ? op.contratos.map(c => `<div class="pp-row pp-filho ${c.no_filtro ? '' : 'pp-fora'}" role="row">
           ${mover ? '<span role="cell"></span>' : ''}<span role="cell"></span>
-          <span role="cell">${c.tipo === 'PORTABILIDADE' ? `Port ${ppEsc(c.numero_contrato || '')}` : c.tipo === 'REFIN-PORTABILIDADE' ? 'Refin da port' : ppEsc(c.tipo || '')}</span>
+          ${ppCelTipo(c)}
           <span role="cell"></span><span role="cell">${ppEsc(c.banco || '—')}</span>
           <span role="cell"><span class="${ppStatusClasse(c.status)}"${stCorAttr(c.status_cor)}>${ppEsc(c.status)}</span>${c.no_filtro ? '' : ' <small class="pp-fora-tag">fora do filtro</small>'}</span>
           <span role="cell" class="pp-num">${c.tipo === 'PORTABILIDADE' ? ppMoeda(c.saldo_devedor) : ppMoeda(c.valor_liberado)}</span><span role="cell"></span>

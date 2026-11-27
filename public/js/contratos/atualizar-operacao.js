@@ -164,6 +164,7 @@ function aoRender() {
         <label class="ao-campo">Parceiro<select class="form-input" id="ao-parceiro">${parceiros.map(p => `<option value="${p.id}" ${p.id === op.parceiro_id ? 'selected' : ''}>${aoEsc(p.nome)}</option>`).join('')}${op.parceiro_id ? '' : '<option value="" selected>—</option>'}</select></label>
       </div>
       ${destino && destino.nome === 'PAGO' ? `<label class="ao-campo ao-campo-data">Data de liberação <abbr title="obrigatório">*</abbr><input type="date" class="form-input" id="ao-data-lib" value="${new Date().toISOString().slice(0, 10)}"></label>` : ''}
+      ${destino && destino.nome === 'PAGO' ? aoCamposProposta(cs) : ''}
       ${aoHistorico(historico)}`;
     const prox = aoTemProxima();
     rodape = `<div class="ao-rodape">
@@ -219,6 +220,25 @@ function aoHistorico(h) {
   return `<details class="ao-historico"><summary>Histórico da operação (${h.length})</summary><ol>${itens}</ol></details>`;
 }
 
+// PAGO exige o nº da proposta no banco: campo para cada contrato que ainda não tem
+function aoCamposProposta(cs) {
+  const sem = cs.filter(c => !aoTravado(c) && !String(c.numero_proposta || '').trim());
+  if (!sem.length) return '';
+  return `<div class="ao-propostas" id="ao-propostas"><strong>Nº da proposta no banco <abbr title="obrigatório">*</abbr></strong>
+    ${sem.map(c => `<label class="ao-propostas-linha" data-linha-proposta="${c.id}"><span>${aoNomeContrato(c)} · ${aoEsc(c.banco || '')}</span><input type="text" class="form-input" maxlength="60" data-proposta="${c.id}" aria-label="Nº da proposta de ${aoNomeContrato(c)}"></label>`).join('')}
+  </div>`;
+}
+
+// Mostra só as linhas de nº da proposta dos contratos marcados
+function aoFiltrarPropostas() {
+  const marc = new Set(aoMarcados());
+  const box = document.getElementById('ao-propostas');
+  if (!box) return;
+  let visiveis = 0;
+  box.querySelectorAll('[data-linha-proposta]').forEach(l => { const on = marc.has(Number(l.dataset.linhaProposta)); l.hidden = !on; if (on) visiveis++; });
+  box.hidden = !visiveis;
+}
+
 function aoMarcados() {
   return [...document.querySelectorAll('#ao-modal [data-contrato]:checked')].map(i => Number(i.dataset.contrato));
 }
@@ -239,6 +259,7 @@ function aoAtualizarContagem() {
     if (b) { b.textContent = n ? `Cancelar ${n} contrato${n > 1 ? 's' : ''}` : 'Marque os contratos'; b.disabled = !n || AtuOp.salvando; }
     return;
   }
+  aoFiltrarPropostas();
   const b1 = document.getElementById('ao-btn-aplicar');
   const b2 = document.getElementById('ao-btn-proxima');
   if (b1) { b1.textContent = n ? `Aplicar em ${n}` : 'Aplicar'; b1.disabled = AtuOp.salvando; }
@@ -257,11 +278,14 @@ function aoRenderMantendoMarcados() {
   const marc = aoMarcados();
   const obs = document.getElementById('ao-obs')?.value || '';
   const parc = document.getElementById('ao-parceiro')?.value;
+  const props = [...document.querySelectorAll('#ao-modal [data-proposta]')].map(i => [i.dataset.proposta, i.value]);
   AtuOp.pre = new Map([...(AtuOp.pre || new Map())]);
   AtuOp.pre.set(AtuOp.id, marc);
   aoRender();
   const o = document.getElementById('ao-obs'); if (o) o.value = obs;
   const p = document.getElementById('ao-parceiro'); if (p && parc !== undefined) p.value = parc;
+  props.forEach(([id, v]) => { const i = document.querySelector(`#ao-modal [data-proposta="${id}"]`); if (i) i.value = v; });
+  aoAtualizarContagem();
 }
 
 function aoClique(e) {
@@ -320,7 +344,20 @@ async function aoAplicar(irProxima) {
     if (ids.length) {
       if (!AtuOp.destino) throw new Error('Escolha para qual status mover.');
       const dataLib = document.getElementById('ao-data-lib')?.value;
-      r = await aoMover(AtuOp.destino, ids, obs, dataLib ? { data_liberacao: dataLib } : {});
+      const extra = dataLib ? { data_liberacao: dataLib } : {};
+      if (document.getElementById('ao-propostas')) {
+        const numeros = {}; let falta = null;
+        ids.forEach(id => {
+          const i = document.querySelector(`#ao-modal [data-proposta="${id}"]`);
+          if (!i) return;
+          const v = i.value.trim();
+          i.setAttribute('aria-invalid', v ? 'false' : 'true');
+          if (v) numeros[id] = v; else if (!falta) falta = i;
+        });
+        if (falta) { falta.focus(); throw new Error('Informe o nº da proposta no banco para marcar como PAGO.'); }
+        extra.numeros_proposta = numeros;
+      }
+      r = await aoMover(AtuOp.destino, ids, obs, extra);
     } else if (!parceiroMudou && !irProxima) {
       throw new Error('Marque os contratos que vão mudar de status.');
     }

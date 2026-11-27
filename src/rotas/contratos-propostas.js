@@ -67,7 +67,10 @@ const COLUNAS_CONTRATO = `
   c.saldo_devedor, c.prazo, c.valor_liberado, c.data_liberacao, c.status_em, c.updated_at, c.created_at,
   s.id AS status_id, s.nome AS status, s.cor AS status_cor, s.fase, t.nome AS tipo, b.nome AS banco,
   o.formato, o.created_at AS operacao_em, o.lead_id, p.nome AS produto, chv.name AS canal_venda,
-  cli.id AS cliente_id, cli.nome AS cliente, cli.cpf,
+  cli.id AS cliente_id, cli.nome AS cliente, cli.cpf, cli.telefone,
+  (SELECT h.observacao FROM contratos_historico h WHERE h.contrato_id = c.id AND h.tipo IS DISTINCT FROM 'desfeito'
+     AND NULLIF(TRIM(h.observacao), '') IS NOT NULL AND h.observacao NOT IN ('Operação criada', 'Operação criada (avulsa)', 'Movimento desfeito', 'Proposta editada', 'Incluído na edição da proposta')
+   ORDER BY h.created_at DESC, h.id DESC LIMIT 1) AS ultima_obs,
   ${nomeUsuario('uc')} AS consultor`;
 
 // GET /api/contratos/propostas — um contrato por linha, ou agrupado por operação (?agrupar=1)
@@ -116,8 +119,8 @@ router.get('/api/contratos/propostas', requireAuth, async (req, res) => {
       const esc = v => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const num = v => (v == null ? '' : Number(v).toFixed(2).replace('.', ','));
       const dt = v => (v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
-      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Convênio', 'Canal de venda', 'Tipo', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor'];
-      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.produto, c.canal_venda, c.tipo, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor].map(esc).join(';'));
+      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Telefone', 'Convênio', 'Canal de venda', 'Tipo', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor', 'Última observação'];
+      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.telefone, c.produto, c.canal_venda, c.tipo, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor, c.ultima_obs].map(esc).join(';'));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="propostas-digitadas.csv"');
       return res.send('﻿' + [cab.join(';'), ...corpo].join('\r\n'));
@@ -243,9 +246,19 @@ router.post('/api/contratos/operacoes/:id/mover', requireAuth, async (req, res) 
     if (!mover.length) return res.status(400).json({ error: `Os contratos marcados já estão em ${destino.nome}.` });
 
     let dataLib = null;
+    const numeros = new Map(); // nº da proposta informado agora, por contrato
     if (destino.nome === 'PAGO') {
       dataLib = ops.lerData(req.body.data_liberacao);
       if (!dataLib) return res.status(400).json({ error: 'Informe a data de liberação para marcar como PAGO.', campo: 'data_liberacao' });
+      const enviados = req.body.numeros_proposta || {};
+      mover.forEach(c => { const n = ops.texto(enviados[c.id], 60); if (n) numeros.set(c.id, n); });
+      const faltam = mover.filter(c => !numeros.has(c.id) && !String(c.numero_proposta || '').trim());
+      if (faltam.length) {
+        return res.status(400).json({
+          error: faltam.length === 1 ? 'Informe o nº da proposta no banco para marcar como PAGO.' : `Informe o nº da proposta no banco dos ${faltam.length} contratos para marcar como PAGO.`,
+          campo: 'numero_proposta', contratos: faltam.map(c => c.id)
+        });
+      }
     }
     const obs = ops.texto(req.body.observacao, 1000);
     const lote = crypto.randomUUID();
@@ -254,7 +267,8 @@ router.post('/api/contratos/operacoes/:id/mover', requireAuth, async (req, res) 
     for (const c of mover) {
       await client.query(
         `UPDATE contratos SET status_id = $1, status_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-           data_liberacao = COALESCE($2, data_liberacao) WHERE id = $3`, [destino.id, dataLib, c.id]);
+           data_liberacao = COALESCE($2, data_liberacao), numero_proposta = COALESCE($4, numero_proposta) WHERE id = $3`,
+        [destino.id, dataLib, c.id, numeros.get(c.id) || null]);
       await client.query(
         `INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'status')`, [c.id, a.op.id, c.status_id, destino.id, req.user.id, obs, lote]);
