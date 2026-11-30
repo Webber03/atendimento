@@ -445,7 +445,7 @@ function noHistoricoEdicao() {
     porLote.set(chave, g); grupos.push(g);
   });
   const quando = d => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const itens = grupos.slice(0, 60).map(g => {
+  const itens = grupos.slice(0, 100).map(g => {
     const quais = g.contratos.length > 2 ? `${g.contratos.length} contratos` : g.contratos.map(id => nomes.get(id) || 'contrato').join(', ');
     let txt;
     if (/^Operação criada/.test(g.observacao || '')) {

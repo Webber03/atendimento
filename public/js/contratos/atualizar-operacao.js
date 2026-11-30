@@ -6,6 +6,7 @@ const AtuOp = {
   modo: 'mover', verTodos: false, destino: null, salvando: false
 };
 const AO_LIMITE = 6;
+const AO_HIST_MAX = 100; // movimentos (agrupados) mostrados no histórico
 
 function aoEsc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -211,18 +212,31 @@ function aoListaContratos(cs, ref, comCheck) {
   return `<fieldset class="ao-lista"><legend class="ao-sr">Contratos da operação</legend>${topo}${linhas}${mais}</fieldset>`;
 }
 
+// Junta o mesmo movimento feito em vários contratos (mesmo lote, ou mesma ação no mesmo minuto)
+function aoAgruparHistorico(h) {
+  const grupos = []; const porChave = new Map();
+  (h || []).forEach(x => {
+    const chave = x.lote ? x.tipo + x.lote : [x.tipo, x.status_anterior, x.status_novo, x.observacao, x.usuario, String(x.created_at).slice(0, 16)].join('|');
+    if (porChave.has(chave)) { porChave.get(chave).n++; return; }
+    const g = { ...x, n: 1 }; porChave.set(chave, g); grupos.push(g);
+  });
+  return grupos;
+}
+
 function aoHistorico(h) {
-  if (!h || !h.length) return '';
-  const vistos = new Set();
-  h = h.filter(x => { if (x.tipo !== 'obs' || !x.lote) return true; if (vistos.has(x.lote)) return false; vistos.add(x.lote); return true; });
-  const itens = h.slice(0, 40).map(x => {
-    let txt = x.observacao || '';
-    if (x.tipo === 'status' || x.tipo === 'desfeito') {
-      txt = `${x.status_anterior ? aoEsc(x.status_anterior) + ' → ' : ''}<strong>${aoEsc(x.status_novo || '')}</strong>${x.observacao ? ' · “' + aoEsc(x.observacao) + '”' : ''}${x.tipo === 'desfeito' ? ' <em>(desfeito)</em>' : ''}`;
-    } else txt = aoEsc(txt);
+  const grupos = aoAgruparHistorico(h);
+  if (!grupos.length) return '';
+  const itens = grupos.slice(0, AO_HIST_MAX).map(x => {
+    const qtd = x.n > 1 ? ` <span class="ao-h-qtd">· ${x.n} contratos</span>` : '';
+    let txt;
+    if (/^Operação criada/.test(x.observacao || '')) txt = `${aoEsc(x.observacao)} em <strong>${aoEsc(x.status_novo || '')}</strong>${qtd}`;
+    else if (x.tipo === 'status' || x.tipo === 'desfeito') {
+      txt = `${x.status_anterior ? aoEsc(x.status_anterior) + ' → ' : ''}<strong>${aoEsc(x.status_novo || '')}</strong>${qtd}${x.observacao ? ' · “' + aoEsc(x.observacao) + '”' : ''}${x.tipo === 'desfeito' ? ' <em>(desfeito)</em>' : ''}`;
+    } else if (x.tipo === 'obs') txt = `“${aoEsc(x.observacao || '')}”`;
+    else txt = aoEsc(x.observacao || '');
     return `<li><span>${txt}</span><span class="ao-h-quem">${aoEsc(x.usuario || '')} · ${new Date(x.created_at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></li>`;
   }).join('');
-  return `<details class="ao-historico"><summary>Histórico da operação (${h.length})</summary><ol>${itens}</ol></details>`;
+  return `<details class="ao-historico"><summary>Histórico da operação (${grupos.length})</summary><ol>${itens}</ol></details>`;
 }
 
 // PAGO exige o nº da proposta no banco: campo para cada contrato que ainda não tem
