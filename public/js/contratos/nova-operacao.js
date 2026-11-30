@@ -10,7 +10,7 @@ const NovaOp = {
   tentouSalvar: false,
   salvando: false,
   sujo: false,
-  edicao: null,      // { id, codigo, contratoId, refinId, aoSalvar } quando é "Editar proposta"
+  edicao: null,      // { id, codigo, contratoId, refinId, aoSalvar } quando é "Editar digitação"
   leitura: null,     // resultado de "ler documentos do lead"
   refinDoc: null,    // nome do banco de destino no espelho, quando não foi reconhecido
   cabecalho: null,   // dados do cliente quando não vêm do modal do lead
@@ -73,7 +73,7 @@ async function abrirNovaOperacaoAvulsa(opcoes = {}) {
   return noAbrir(null);
 }
 
-// Editar proposta: mesma tela, preenchida com a operação gravada
+// Editar digitação: mesma tela, preenchida com a operação gravada
 async function abrirEdicaoOperacao(opId, opcoes = {}) {
   let d;
   try {
@@ -253,7 +253,7 @@ function noRenderTela() {
   <div class="no-corpo">
     <header class="no-topo">
       <div>
-        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar proposta · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
+        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar digitação · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
         <p>${NovaOp.edicao ? 'Corrija o que for preciso. Contratos novos entram em AGUARDANDO RECEPÇÃO; os que já andaram mantêm o status.' : 'O cliente é digitado uma vez; cada linha vira um contrato com status próprio, todos ligados a esta operação.'}</p>
       </div>
       <button type="button" class="no-fechar" data-acao="fechar" aria-label="Fechar sem salvar"><i data-lucide="x"></i></button>
@@ -307,7 +307,7 @@ function noRenderTela() {
       <div class="no-grid5">
         ${noCampo('Convênio', `<select class="form-input" data-campo="produto_id"><option value="">Selecione…</option>${noOpcoes('produto')}</select>`, 'produto_id', true)}
         ${noCampo('Canal de venda', `<select class="form-input" data-campo="canal_venda_id"><option value="">Selecione…</option>${(NovaOp.listas.canais || []).map(c => `<option value="${c.id}">${noEsc(c.nome)}</option>`).join('')}</select>`, 'canal_venda_id', true)}
-        ${noCampo('Tipo de venda', `<select class="form-input" data-campo="tipo_venda"><option>Padrão</option><option>Digital</option><option>Híbrida</option></select>`, 'tipo_venda')}
+        ${noCampo('Tipo de venda', `<select class="form-input" data-campo="tipo_venda"><option>Padrão</option><option>Digital</option></select>`, 'tipo_venda')}
         ${noCampo('Digitador responsável', `<select class="form-input" data-campo="digitador_id"><option value="">Selecione…</option>${digitadores}</select>`, 'digitador_id', true)}
         ${noCampo('Proposta no banco em', `<input type="date" class="form-input" data-campo="proposta_banco_em">`, 'proposta_banco_em')}
       </div>
@@ -714,7 +714,7 @@ async function noSalvar() {
   }
 }
 
-// Preenche a tela com a operação gravada (Editar proposta)
+// Preenche a tela com a operação gravada (Editar digitação)
 function noPreencherEdicao() {
   const { op, contratos } = NovaOp.edicao;
   const tela = document.getElementById('nova-operacao');

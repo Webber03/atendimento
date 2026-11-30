@@ -682,3 +682,18 @@ body.ao-aberto .toast { z-index: 10060; }
 .pp-vazio-cel { color: var(--color-muted); }
 .pp-tab { font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) { .pp-colunas-grupos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Editar proposta: status, nº da proposta e data de liberação por contrato */
+.ae-lista { border: 1px solid #27272a; border-radius: 10px; overflow: hidden; }
+.ae-linha { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.7fr) minmax(0, 1fr) 160px; gap: 10px; align-items: end; padding: 10px 12px; }
+.ae-linha + .ae-linha { border-top: 1px solid #27272a; }
+.ae-contrato { display: grid; gap: 2px; align-self: center; min-width: 0; font-size: 0.8rem; }
+.ae-campo { display: grid; gap: 4px; min-width: 0; }
+.ae-campo > span { font-size: 0.7rem; color: var(--color-muted); }
+.ae-campo .form-input { height: 36px; padding: 6px 10px; font-size: 0.8rem; }
+.ae-campo input[type="date"] { color-scheme: dark; }
+.ae-campo .form-input[aria-invalid="true"] { border-color: #ef4444; }
+@media (max-width: 960px) {
+  .ae-linha { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ae-contrato { grid-column: 1 / -1; }
+}

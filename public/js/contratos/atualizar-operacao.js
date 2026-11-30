@@ -1,5 +1,6 @@
 // Modal "Atualizar operação": mover status (atalhos ou qualquer status), cancelar,
-// parceiro, histórico, Editar proposta e Desfazer. Abre por cima de qualquer tela.
+// parceiro, histórico, Editar proposta (status, nº da proposta, data de liberação),
+// Editar digitação e Desfazer. Abre por cima de qualquer tela.
 
 const AtuOp = {
   id: null, dados: null, listas: null, seq: [], pre: null, aoMudar: null,
@@ -27,7 +28,7 @@ async function abrirAtualizarOperacao(opId, opcoes = {}) {
     catch (err) { showToast('Não foi possível abrir: ' + err.message, 'error'); return; }
   }
   aoGarantirModal();
-  await aoCarregar(opId);
+  await aoCarregar(opId, opcoes.modo);
 }
 
 function aoGarantirModal() {
@@ -51,9 +52,9 @@ function aoGarantirModal() {
   });
 }
 
-async function aoCarregar(opId) {
+async function aoCarregar(opId, modo) {
   AtuOp.id = opId;
-  AtuOp.modo = 'mover';
+  AtuOp.modo = modo === 'editar' ? 'editar' : 'mover';
   AtuOp.verTodos = false;
   AtuOp.destino = null;
   const m = document.getElementById('ao-modal');
@@ -66,6 +67,7 @@ async function aoCarregar(opId) {
     const dados = await res.json();
     if (!res.ok) throw new Error(dados.error || 'Erro ao carregar.');
     AtuOp.dados = dados;
+    if (!dados.permissoes.pode_mover) AtuOp.modo = 'mover';
     aoRender();
   } catch (err) {
     caixa.innerHTML = `<p class="ao-carregando">Não foi possível abrir a operação: ${aoEsc(err.message)}</p><div class="ao-rodape"><span></span><button type="button" class="btn btn-secondary" data-acao="fechar">Fechar</button></div>`;
@@ -115,23 +117,32 @@ function aoRender() {
       <button type="button" class="ao-ico" data-acao="proxima" ${!aoTemProxima() ? 'disabled' : ''} aria-label="Próxima operação"><i data-lucide="chevron-right"></i></button>` : '';
   const formato = op.formato === 'unico' ? 'Contrato único' : op.formato === 'portabilidades' ? `${cs.length} portabilidades` : `${cs.length - 1} portabilidades + refin da port`;
   const cancelar = AtuOp.modo === 'cancelar';
+  const editar = AtuOp.modo === 'editar';
+  const sub = cancelar || editar;
   caixa.classList.toggle('ao-caixa-cancelar', cancelar);
+  const titulo = cancelar ? 'Cancelar contratos' : editar ? 'Editar proposta' : perm.pode_mover ? 'Atualizar operação' : 'Operação';
 
   const cab = `<div class="ao-topo">
       <div class="ao-topo-txt">
-        ${cancelar ? '<button type="button" class="ao-voltar" data-acao="voltar"><i data-lucide="chevron-left"></i> Voltar para Atualizar operação</button>' : ''}
-        <h2 id="ao-titulo">${cancelar ? 'Cancelar contratos' : perm.pode_mover ? 'Atualizar operação' : 'Operação'} · ${aoEsc(op.cliente)}</h2>
+        ${sub ? '<button type="button" class="ao-voltar" data-acao="voltar"><i data-lucide="chevron-left"></i> Voltar para Atualizar operação</button>' : ''}
+        <h2 id="ao-titulo" tabindex="-1">${titulo} · ${aoEsc(op.cliente)}</h2>
         <span>${aoEsc(op.codigo)} · ${formato} · ${aoEsc(op.produto || '')}${op.canal_venda ? ' · canal ' + aoEsc(op.canal_venda) : ''} · consultor ${aoEsc(op.consultor || '—')}${op.parceiro ? ' · parceiro ' + aoEsc(op.parceiro) : ''}</span>
       </div>
-      <div class="ao-topo-acoes">${cancelar ? '' : nav}<button type="button" class="ao-ico" data-acao="fechar" aria-label="Fechar"><i data-lucide="x"></i></button></div>
+      <div class="ao-topo-acoes">${sub ? '' : nav}<button type="button" class="ao-ico" data-acao="fechar" aria-label="Fechar"><i data-lucide="x"></i></button></div>
     </div>`;
 
   let corpo = '';
   let rodape = '';
   if (!perm.pode_mover) {
     corpo = `${aoListaContratos(cs, null, false)}${perm.motivo_editar ? `<p class="ao-aviso">${aoEsc(perm.motivo_editar)}</p>` : ''}${aoHistorico(historico)}`;
-    rodape = `<div class="ao-rodape"><div>${perm.pode_editar ? '<button type="button" class="ao-btn" data-acao="editar"><i data-lucide="pencil"></i> Editar proposta</button>' : ''}</div>
+    rodape = `<div class="ao-rodape"><div>${perm.pode_editar ? '<button type="button" class="ao-btn" data-acao="editar"><i data-lucide="pencil"></i> Editar digitação</button>' : ''}</div>
       <div><button type="button" class="ao-btn" data-acao="fechar">Fechar</button></div></div>`;
+  } else if (editar) {
+    corpo = aoCorpoEdicao(op, cs, historico);
+    rodape = `<div class="ao-rodape">
+      <div>${perm.pode_editar ? '<button type="button" class="ao-btn" data-acao="editar"><i data-lucide="file-pen-line"></i> Editar digitação</button>' : ''}</div>
+      <div><button type="button" class="ao-btn" data-acao="voltar">Voltar</button>
+      <button type="button" class="ao-btn ao-btn-primario" data-acao="salvar-edicao" id="ao-btn-salvar">Salvar alterações</button></div></div>`;
   } else if (cancelar) {
     corpo = `${aoListaContratos(cs, null, true)}
       <label class="ao-campo">Observação do cancelamento<input type="text" class="form-input" id="ao-obs" maxlength="1000" placeholder="Ex.: cliente desistiu após contraproposta do banco"></label>
@@ -169,7 +180,7 @@ function aoRender() {
       ${aoHistorico(historico)}`;
     const prox = aoTemProxima();
     rodape = `<div class="ao-rodape">
-      <div>${perm.pode_editar ? '<button type="button" class="ao-btn" data-acao="editar"><i data-lucide="pencil"></i> Editar proposta</button>' : ''}
+      <div><button type="button" class="ao-btn" data-acao="modo-editar"><i data-lucide="pencil"></i> Editar proposta</button>
         <button type="button" class="ao-btn ao-btn-perigo-borda" data-acao="cancelar">Cancelar contratos…</button></div>
       <div><button type="button" class="ao-btn" data-acao="aplicar" id="ao-btn-aplicar">Aplicar</button>
         ${prox ? '<button type="button" class="ao-btn ao-btn-primario" data-acao="aplicar-proxima" id="ao-btn-proxima">Mover e ir para a próxima</button>' : ''}
@@ -211,6 +222,8 @@ function aoListaContratos(cs, ref, comCheck) {
 
 function aoHistorico(h) {
   if (!h || !h.length) return '';
+  const vistos = new Set();
+  h = h.filter(x => { if (x.tipo !== 'obs' || !x.lote) return true; if (vistos.has(x.lote)) return false; vistos.add(x.lote); return true; });
   const itens = h.slice(0, 40).map(x => {
     let txt = x.observacao || '';
     if (x.tipo === 'status' || x.tipo === 'desfeito') {
@@ -238,6 +251,71 @@ function aoFiltrarPropostas() {
   let visiveis = 0;
   box.querySelectorAll('[data-linha-proposta]').forEach(l => { const on = marc.has(Number(l.dataset.linhaProposta)); l.hidden = !on; if (on) visiveis++; });
   box.hidden = !visiveis;
+}
+
+// Editar proposta: cada contrato com status, nº da proposta e data de liberação
+function aoCorpoEdicao(op, cs, historico) {
+  const st = AtuOp.listas.status || [];
+  const opcoes = c => (AtuOp.listas.fases || []).map(f => {
+    const doGrupo = st.filter(s => s.fase === f.chave && (s.ativo || s.id === c.status_id));
+    return doGrupo.length ? `<optgroup label="${aoEsc(f.nome)}">${doGrupo.map(s => `<option value="${s.id}" ${s.id === c.status_id ? 'selected' : ''}>${aoEsc(s.nome)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  const linhas = cs.map(c => {
+    const det = [aoEsc(c.banco || '—')];
+    if (c.parcela != null) det.push('parcela ' + aoMoeda(c.parcela));
+    return `<div class="ae-linha" data-ed="${c.id}">
+      <div class="ae-contrato"><span class="ao-c-nome">${aoNomeContrato(c)}</span><span class="ao-c-det">${det.join(' · ')}</span></div>
+      <label class="ae-campo"><span>Status</span><select class="form-input" data-ed-status>${opcoes(c)}</select></label>
+      <label class="ae-campo"><span>Nº da proposta</span><input type="text" class="form-input" maxlength="60" data-ed-proposta value="${aoEsc(c.numero_proposta || '')}"></label>
+      <label class="ae-campo"><span>Data de liberação</span><input type="date" class="form-input" data-ed-data value="${aoEsc(String(c.data_liberacao || '').slice(0, 10))}"></label>
+    </div>`;
+  }).join('');
+  const parceiros = (AtuOp.listas.parceiro || []).filter(p => p.ativo || p.id === op.parceiro_id);
+  return `<div class="ae-lista" role="group" aria-label="Contratos da operação">${linhas}</div>
+    <div class="ao-grid">
+      <label class="ao-campo">Observação<input type="text" class="form-input" id="ao-obs" maxlength="1000"></label>
+      <label class="ao-campo">Parceiro<select class="form-input" id="ao-parceiro"><option value="">—</option>${parceiros.map(p => `<option value="${p.id}" ${p.id === op.parceiro_id ? 'selected' : ''}>${aoEsc(p.nome)}</option>`).join('')}</select></label>
+    </div>
+    ${aoHistorico(historico)}`;
+}
+
+async function aoSalvarEdicao() {
+  if (AtuOp.salvando) return;
+  const contratos = [...document.querySelectorAll('#ao-modal [data-ed]')].map(l => ({
+    id: Number(l.dataset.ed),
+    status_id: Number(l.querySelector('[data-ed-status]').value),
+    numero_proposta: l.querySelector('[data-ed-proposta]').value,
+    data_liberacao: l.querySelector('[data-ed-data]').value || null
+  }));
+  document.querySelectorAll('#ao-modal [data-ed] [aria-invalid]').forEach(i => i.removeAttribute('aria-invalid'));
+  const b = document.getElementById('ao-btn-salvar');
+  AtuOp.salvando = true; if (b) b.disabled = true;
+  try {
+    const res = await fetchWithAuth(`/api/contratos/operacoes/${AtuOp.id}/edicao`, {
+      method: 'PUT',
+      body: JSON.stringify({ contratos, parceiro_id: document.getElementById('ao-parceiro').value || null, observacao: document.getElementById('ao-obs').value })
+    });
+    const r = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const sel = { status_id: '[data-ed-status]', numero_proposta: '[data-ed-proposta]', data_liberacao: '[data-ed-data]' };
+      let primeiro = null;
+      (r.erros || []).forEach(e => {
+        const i = document.querySelector(`#ao-modal [data-ed="${e.contrato_id}"] ${sel[e.campo] || ''}`);
+        if (i) { i.setAttribute('aria-invalid', 'true'); primeiro = primeiro || i; }
+      });
+      if (primeiro) primeiro.focus();
+      throw new Error(r.error || 'Não foi possível salvar.');
+    }
+    showToast('Proposta atualizada.', 'success');
+    if (AtuOp.aoMudar) AtuOp.aoMudar();
+    if (typeof LeadContratos !== 'undefined' && LeadContratos.leadId && !document.getElementById('modal-lead-details')?.classList.contains('hidden')) carregarContratosDoLead(LeadContratos.leadId);
+    AtuOp.salvando = false;
+    await aoCarregar(AtuOp.id);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    AtuOp.salvando = false; if (b) b.disabled = false;
+  }
 }
 
 function aoMarcados() {
@@ -269,6 +347,13 @@ function aoAtualizarContagem() {
 
 function aoMudou(e) {
   const t = e.target;
+  if (t.matches('[data-ed-status]')) {
+    const st = (AtuOp.listas.status || []).find(s => s.id === Number(t.value));
+    const data = t.closest('[data-ed]').querySelector('[data-ed-data]');
+    if (st && st.nome === 'PAGO' && !data.value) data.value = new Date().toISOString().slice(0, 10);
+    return;
+  }
+  if (t.matches('[data-ed] input, [data-ed] select')) { t.removeAttribute('aria-invalid'); return; }
   if (t.name === 'ao-destino') { AtuOp.destino = Number(t.value); aoRenderMantendoMarcados(); return; }
   if (t.id === 'ao-qualquer') { if (t.value) { AtuOp.destino = Number(t.value); aoRenderMantendoMarcados(); } return; }
   if (t.dataset.contrato) aoAtualizarContagem();
@@ -305,6 +390,8 @@ function aoClique(e) {
   }
   if (acao === 'cancelar') { AtuOp.modo = 'cancelar'; return aoRender(); }
   if (acao === 'voltar') { AtuOp.modo = 'mover'; return aoRender(); }
+  if (acao === 'modo-editar') { AtuOp.modo = 'editar'; return aoRender(); }
+  if (acao === 'salvar-edicao') return aoSalvarEdicao();
   if (acao === 'editar') {
     const id = AtuOp.id;
     aoFechar();

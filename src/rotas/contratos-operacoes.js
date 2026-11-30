@@ -10,7 +10,7 @@ const { aprenderNomes } = require('../servicos/contratos-bancos');
 
 const router = express.Router();
 const MAX_PORTABILIDADES = 30;
-const TIPOS_VENDA = ['Padrão', 'Digital', 'Híbrida'];
+const TIPOS_VENDA = ['Padrão', 'Digital'];
 
 const codigoOperacao = id => 'OP-' + String(id).padStart(6, '0');
 
