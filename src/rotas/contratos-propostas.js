@@ -60,11 +60,15 @@ const FROM_CONTRATOS = `
   LEFT JOIN contratos_listas b ON b.id = c.banco_id
   LEFT JOIN contratos_listas p ON p.id = o.produto_id
   LEFT JOIN users uc ON uc.id = o.closer_id
-  LEFT JOIN channels chv ON chv.id = o.canal_venda_id`;
+  LEFT JOIN channels chv ON chv.id = o.canal_venda_id
+  LEFT JOIN contratos_listas tbl ON tbl.id = c.tabela_id
+  LEFT JOIN contratos_listas par ON par.id = o.parceiro_id
+  LEFT JOIN users udg ON udg.id = o.digitador_id`;
 
 const COLUNAS_CONTRATO = `
   c.id, c.operacao_id, c.ordem, c.numero_contrato, c.numero_proposta, c.parcela, c.prazo_restante,
-  c.saldo_devedor, c.prazo, c.valor_liberado, c.data_liberacao, c.status_em, c.updated_at, c.created_at,
+  c.saldo_devedor, c.prazo, c.taxa, c.valor_liberado, c.data_liberacao, c.status_em, c.updated_at, c.created_at,
+  tbl.nome AS tabela, par.nome AS parceiro, ${nomeUsuario('udg')} AS digitador, o.tipo_venda,
   s.id AS status_id, s.nome AS status, s.cor AS status_cor, s.fase, t.nome AS tipo, b.nome AS banco,
   o.formato, o.created_at AS operacao_em, o.lead_id, p.nome AS produto, chv.name AS canal_venda,
   cli.id AS cliente_id, cli.nome AS cliente, cli.cpf, cli.telefone,
@@ -119,8 +123,8 @@ router.get('/api/contratos/propostas', requireAuth, async (req, res) => {
       const esc = v => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const num = v => (v == null ? '' : Number(v).toFixed(2).replace('.', ','));
       const dt = v => (v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
-      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Telefone', 'Convênio', 'Canal de venda', 'Tipo', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor', 'Última observação'];
-      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.telefone, c.produto, c.canal_venda, c.tipo, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor, c.ultima_obs].map(esc).join(';'));
+      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Telefone', 'Convênio', 'Canal de venda', 'Tipo', 'Tabela', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor', 'Digitador', 'Parceiro', 'Última observação'];
+      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.telefone, c.produto, c.canal_venda, c.tipo, c.tabela, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor, c.digitador, c.parceiro, c.ultima_obs].map(esc).join(';'));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="propostas-digitadas.csv"');
       return res.send('﻿' + [cab.join(';'), ...corpo].join('\r\n'));

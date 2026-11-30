@@ -23,7 +23,7 @@
   <link rel="stylesheet" href="css/11-estados.css?v=1">
   <link rel="stylesheet" href="css/12-relatorios.css?v=1">
   <link rel="stylesheet" href="css/13-listas.css?v=1">
-  <link rel="stylesheet" href="css/14-contratos.css?v=12">
+  <link rel="stylesheet" href="css/14-contratos.css?v=13">
   <link rel="stylesheet" href="css/15-interacao.css?v=3">
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
@@ -1978,6 +1978,10 @@
               <button type="button" data-modo="grupo" aria-pressed="false">Agrupar por operação</button>
             </div>
             <span class="pp-topo-acoes">
+              <span class="pp-colunas-wrap">
+                <button type="button" class="btn btn-secondary pp-btn-sm" id="pp-colunas" aria-expanded="false" aria-controls="pp-colunas-painel"><i data-lucide="columns-3"></i> Colunas</button>
+                <div class="pp-colunas-painel" id="pp-colunas-painel" role="dialog" aria-label="Escolher colunas" hidden></div>
+              </span>
               <button type="button" class="btn btn-secondary pp-btn-sm" id="pp-exportar"><i data-lucide="download"></i> Exportar</button>
               <button type="button" class="btn btn-primary pp-btn-sm" id="pp-subir" style="display:none"><i data-lucide="plus"></i>Digitar</button>
             </span>
@@ -2602,6 +2606,6 @@
   <script src="js/contratos/lead-contratos.js?v=4"></script>
   <script src="js/contratos/nova-operacao.js?v=12"></script>
   <script src="js/contratos/atualizar-operacao.js?v=5"></script>
-  <script src="js/contratos/propostas.js?v=9"></script>
+  <script src="js/contratos/propostas.js?v=10"></script>
 </body>
 </html>
