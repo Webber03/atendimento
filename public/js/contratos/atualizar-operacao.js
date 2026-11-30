@@ -145,7 +145,7 @@ function aoRender() {
       <button type="button" class="ao-btn ao-btn-primario" data-acao="salvar-edicao" id="ao-btn-salvar">Salvar alterações</button></div></div>`;
   } else if (cancelar) {
     corpo = `${aoListaContratos(cs, null, true)}
-      <label class="ao-campo">Observação do cancelamento<input type="text" class="form-input" id="ao-obs" maxlength="1000" placeholder="Ex.: cliente desistiu após contraproposta do banco"></label>
+      <label class="ao-campo">Observação do cancelamento<input type="text" class="form-input" id="ao-obs" maxlength="1000" autocomplete="off" placeholder="Ex.: cliente desistiu após contraproposta do banco"></label>
       <div class="ao-resumo-cancel" id="ao-resumo" aria-live="polite"></div>`;
     rodape = `<div class="ao-rodape"><span></span>
       <div><button type="button" class="ao-btn" data-acao="voltar">Voltar</button>
@@ -172,7 +172,7 @@ function aoRender() {
       </div>
       ${aoListaContratos(cs, ref, true)}
       <div class="ao-grid">
-        <label class="ao-campo">Observação<input type="text" class="form-input" id="ao-obs" maxlength="1000" placeholder="Ex.: saldos recebidos do banco"></label>
+        <label class="ao-campo">Observação<input type="text" class="form-input" id="ao-obs" maxlength="1000" autocomplete="off" placeholder="Ex.: saldos recebidos do banco"></label>
         <label class="ao-campo">Parceiro<select class="form-input" id="ao-parceiro">${parceiros.map(p => `<option value="${p.id}" ${p.id === op.parceiro_id ? 'selected' : ''}>${aoEsc(p.nome)}</option>`).join('')}${op.parceiro_id ? '' : '<option value="" selected>—</option>'}</select></label>
       </div>
       ${destino && destino.nome === 'PAGO' ? `<label class="ao-campo ao-campo-data">Data de liberação <abbr title="obrigatório">*</abbr><input type="date" class="form-input" id="ao-data-lib" value="${new Date().toISOString().slice(0, 10)}"></label>` : ''}
@@ -273,7 +273,7 @@ function aoCorpoEdicao(op, cs, historico) {
   const parceiros = (AtuOp.listas.parceiro || []).filter(p => p.ativo || p.id === op.parceiro_id);
   return `<div class="ae-lista" role="group" aria-label="Contratos da operação">${linhas}</div>
     <div class="ao-grid">
-      <label class="ao-campo">Observação<input type="text" class="form-input" id="ao-obs" maxlength="1000"></label>
+      <label class="ao-campo">Observação<input type="text" class="form-input" id="ao-obs" maxlength="1000" autocomplete="off"></label>
       <label class="ao-campo">Parceiro<select class="form-input" id="ao-parceiro"><option value="">—</option>${parceiros.map(p => `<option value="${p.id}" ${p.id === op.parceiro_id ? 'selected' : ''}>${aoEsc(p.nome)}</option>`).join('')}</select></label>
     </div>
     ${aoHistorico(historico)}`;
