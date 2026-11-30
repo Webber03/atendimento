@@ -144,7 +144,7 @@ async function noAbrir(leadId) {
     tela.setAttribute('aria-modal', 'true');
     tela.setAttribute('aria-labelledby', 'no-titulo');
     document.body.appendChild(tela);
-    tela.addEventListener('input', () => { NovaOp.sujo = true; if (NovaOp.tentouSalvar) noValidarEMostrar(); noAtualizarRodape(); });
+    tela.addEventListener('input', () => { NovaOp.sujo = true; if (NovaOp.tentouSalvar) noValidarEMostrar(); noAtualizarRodape(); noAtualizarMudancas(); });
     tela.addEventListener('change', noAoMudar);
     tela.addEventListener('click', noAoClicar);
     tela.addEventListener('focusout', (e) => {
@@ -249,18 +249,9 @@ function noRenderTela() {
   const bancos = noAtivos('banco').map(b => `<option value="${noEsc(b.nome)}"></option>`).join('');
   const inicial = (NovaOp.listas.status || []).find(s => s.inicial);
 
-  tela.classList.toggle('no-completo', !!(NovaOp.edicao && NovaOp.edicao.completo));
-  tela.innerHTML = `
-  <datalist id="no-bancos">${bancos}</datalist>
-  <div class="no-corpo">
-    <header class="no-topo">
-      <div>
-        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar proposta · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
-        ${NovaOp.edicao ? '' : '<p>O cliente é digitado uma vez; cada linha vira um contrato com status próprio, todos ligados a esta operação.</p>'}
-      </div>
-      <button type="button" class="no-fechar" data-acao="fechar" aria-label="Fechar sem salvar"><i data-lucide="x"></i></button>
-    </header>
-
+  const completo = !!(NovaOp.edicao && NovaOp.edicao.completo);
+  tela.classList.toggle('no-completo', completo);
+  const digitacao = `
     <div class="no-tipo">
       <span id="no-rot-tipo">Tipo de operação</span>
       <div class="no-tipo-seg" role="radiogroup" aria-labelledby="no-rot-tipo">
@@ -322,18 +313,45 @@ function noRenderTela() {
     </section>
 
     <div id="no-formato-area"></div>
-    ${NovaOp.edicao && NovaOp.edicao.completo ? noSecaoAndamento() : ''}
 
+`;
+  const obsDigitacao = `
     <section class="no-sec">
       ${noCampo('Observações sobre a operação', `<textarea class="form-input" rows="2" maxlength="2000" data-campo="observacao"></textarea>`, 'observacao')}
     </section>
+`;
+  // Operacional e Admin: andamento em cima, histórico ao lado, digitação recolhida
+  const corpoTela = completo ? `
+    <div class="no-ed">
+      <div class="no-ed-main">
+        ${noSecaoAndamento()}
+        <details class="no-dig" id="no-dig">
+          <summary><i data-lucide="chevron-right"></i><span>Dados da digitação</span><small>cliente, convênio, contratos e valores</small></summary>
+          <div class="no-dig-corpo">${digitacao}</div>
+        </details>
+        <input type="hidden" data-campo="observacao">
+      </div>
+      ${noHistoricoEdicao()}
+    </div>` : digitacao + obsDigitacao;
+  tela.innerHTML = `
+  <datalist id="no-bancos">${bancos}</datalist>
+  <div class="no-corpo">
+    <header class="no-topo">
+      <div>
+        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar proposta · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
+        ${NovaOp.edicao ? '' : '<p>O cliente é digitado uma vez; cada linha vira um contrato com status próprio, todos ligados a esta operação.</p>'}
+      </div>
+      <button type="button" class="no-fechar" data-acao="fechar" aria-label="Fechar sem salvar"><i data-lucide="x"></i></button>
+    </header>
+
+${corpoTela}
   </div>
 
   <footer class="no-rodape">
     <div class="no-resumo">
       <span id="no-totais"></span>
       <a href="#" id="no-pendencias" class="no-pendencias" hidden></a>
-      <span>${NovaOp.edicao ? 'Contratos novos entram em' : 'Todos entram em'} <strong>${noEsc(inicial ? inicial.nome : 'AGUARDANDO RECEPÇÃO')}</strong></span>
+      ${completo ? '<span id="no-mudancas"></span>' : `<span>${NovaOp.edicao ? 'Contratos novos entram em' : 'Todos entram em'} <strong>${noEsc(inicial ? inicial.nome : 'AGUARDANDO RECEPÇÃO')}</strong></span>`}
     </div>
     <div class="no-acoes">
       <button type="button" class="btn btn-secondary" data-acao="fechar">Cancelar</button>
@@ -345,32 +363,125 @@ function noRenderTela() {
 }
 
 // Editar proposta (Operacional e Admin): andamento de cada contrato já gravado
+const noStatus = id => (NovaOp.listas.status || []).find(s => s.id === Number(id));
+const noNomeContrato = c => c.tipo === NO_TIPO_PORT ? `Port nº ${noEsc(c.numero_contrato || '')}` : c.tipo === NO_TIPO_REFIN ? 'Refin da port' : noEsc(c.tipo || 'Contrato');
+// Data de liberação só importa na fase de pagamento (ou se já foi preenchida)
+const noPedeData = st => !!st && st.fase === 'pagamento';
+
+function noOpcoesStatus(atualId) {
+  const st = NovaOp.listas.status || [];
+  return (NovaOp.listas.fases || []).map(f => {
+    const doGrupo = st.filter(s => s.fase === f.chave && (s.ativo || s.id === atualId));
+    return doGrupo.length ? `<optgroup label="${noEsc(f.nome)}">${doGrupo.map(s => `<option value="${s.id}" ${s.id === atualId ? 'selected' : ''}>${noEsc(s.nome)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+}
+
 function noSecaoAndamento() {
   const { op, contratos } = NovaOp.edicao;
-  const st = NovaOp.listas.status || [];
-  const opcoes = c => (NovaOp.listas.fases || []).map(f => {
-    const doGrupo = st.filter(s => s.fase === f.chave && (s.ativo || s.id === c.status_id));
-    return doGrupo.length ? `<optgroup label="${noEsc(f.nome)}">${doGrupo.map(s => `<option value="${s.id}" ${s.id === c.status_id ? 'selected' : ''}>${noEsc(s.nome)}</option>`).join('')}</optgroup>` : '';
-  }).join('');
-  const nome = c => c.tipo === NO_TIPO_PORT ? `Port nº ${noEsc(c.numero_contrato || '')}` : c.tipo === NO_TIPO_REFIN ? 'Refin da port' : noEsc(c.tipo || 'Contrato');
   const linhas = contratos.map(c => {
     const pre = `andamento.${c.id}`;
+    const st = noStatus(c.status_id);
+    const data = String(c.data_liberacao || '').slice(0, 10);
     return `<div class="no-and-linha" data-and="${c.id}">
-      <div class="no-and-contrato"><strong>${nome(c)}</strong><span>${noEsc(c.banco || '—')}${c.parcela != null ? ' · parcela R$ ' + noMoeda(c.parcela) : ''}</span></div>
-      ${noCampo('Status', `<select class="form-input" data-campo="${pre}.status_id" data-and-status>${opcoes(c)}</select>`, `${pre}.status_id`)}
+      <div class="no-and-contrato">
+        <strong>${noNomeContrato(c)}</strong>
+        <span>${noEsc(c.banco || '—')}${c.parcela != null ? ' · parcela R$ ' + noMoeda(c.parcela) : ''}</span>
+        <span class="no-and-diff" data-and-diff hidden></span>
+      </div>
+      <div class="no-lb no-and-st" data-wrap="${pre}.status_id"><span>Status</span>
+        <div class="no-and-sel"><i class="no-and-ponto" data-and-ponto style="--st:${noEsc(st && st.cor || '#52525B')}"></i><select class="form-input" data-campo="${pre}.status_id" data-and-status aria-label="Status de ${noNomeContrato(c)}">${noOpcoesStatus(c.status_id)}</select></div>
+        <span class="no-erro" data-erro="${pre}.status_id" role="alert"></span></div>
       ${noCampo('Nº da proposta no banco', `<input type="text" class="form-input" maxlength="60" data-campo="${pre}.numero_proposta" value="${noEsc(c.numero_proposta || '')}" autocomplete="off">`, `${pre}.numero_proposta`)}
-      ${noCampo('Data de liberação', `<input type="date" class="form-input" data-campo="${pre}.data_liberacao" value="${noEsc(String(c.data_liberacao || '').slice(0, 10))}">`, `${pre}.data_liberacao`)}
+      <div class="no-and-data ${noPedeData(st) || data ? '' : 'no-and-data-off'}" data-and-data-wrap>
+        ${noCampo('Data de liberação', `<input type="date" class="form-input" data-campo="${pre}.data_liberacao" value="${noEsc(data)}">`, `${pre}.data_liberacao`)}
+      </div>
     </div>`;
   }).join('');
   const parceiros = noAtivos('parceiro').concat((NovaOp.listas.parceiro || []).filter(x => !x.ativo && x.id === op.parceiro_id));
-  return `<section class="no-sec" aria-labelledby="no-sec-and">
-      <h2 id="no-sec-and">Andamento</h2>
+  return `<section class="no-sec no-and" aria-labelledby="no-sec-and">
+      <div class="no-sec-topo">
+        <h2 id="no-sec-and">Andamento <span>· ${contratos.length} contrato${contratos.length > 1 ? 's' : ''}</span></h2>
+        ${contratos.length > 1 ? `<div class="no-and-todos">
+          <label for="no-and-todos-sel">Status para todos</label>
+          <select class="form-input" id="no-and-todos-sel"><option value="">Escolha…</option>${noOpcoesStatus(null)}</select>
+          <button type="button" class="no-btn-add" data-acao="status-todos">Aplicar</button>
+        </div>` : ''}
+      </div>
       <div class="no-and-lista">${linhas}</div>
       <div class="no-and-extra">
         ${noCampo('Parceiro', `<select class="form-input" data-campo="andamento.parceiro_id"><option value="">—</option>${parceiros.map(x => `<option value="${x.id}" ${x.id === op.parceiro_id ? 'selected' : ''}>${noEsc(x.nome)}</option>`).join('')}</select>`, 'andamento.parceiro_id')}
-        ${noCampo('Observação', '<input type="text" class="form-input" maxlength="1000" data-campo="andamento.observacao" autocomplete="off">', 'andamento.observacao')}
+        ${noCampo('Observação', '<input type="text" class="form-input" maxlength="1000" data-campo="andamento.observacao" autocomplete="off" placeholder="Vai para o histórico e aparece na esteira">', 'andamento.observacao')}
       </div>
     </section>`;
+}
+
+// Histórico da operação ao lado do andamento
+function noHistoricoEdicao() {
+  const { op, contratos, historico } = NovaOp.edicao;
+  const nomes = new Map(contratos.map(c => [c.id, noNomeContrato(c)]));
+  const grupos = [];
+  const porLote = new Map();
+  (historico || []).forEach(h => {
+    // mesmo lote, ou mesma ação no mesmo minuto (ex.: criação da operação)
+    const chave = h.lote ? h.tipo + h.lote : [h.tipo, h.status_anterior, h.status_novo, h.observacao, h.usuario, String(h.created_at).slice(0, 16)].join('|');
+    if (porLote.has(chave)) { porLote.get(chave).contratos.push(h.contrato_id); return; }
+    const g = { ...h, contratos: [h.contrato_id] };
+    porLote.set(chave, g); grupos.push(g);
+  });
+  const quando = d => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const itens = grupos.slice(0, 60).map(g => {
+    const quais = g.contratos.length > 2 ? `${g.contratos.length} contratos` : g.contratos.map(id => nomes.get(id) || 'contrato').join(', ');
+    let txt;
+    if (/^Operação criada/.test(g.observacao || '')) {
+      txt = `<span class="no-h-mov">${noEsc(g.observacao)} em <strong>${noEsc(g.status_novo || '')}</strong></span><span class="no-h-quais">${quais}</span>`;
+    } else if (g.tipo === 'status' || g.tipo === 'desfeito') {
+      txt = `<span class="no-h-mov">${g.status_anterior ? noEsc(g.status_anterior) + ' → ' : ''}<strong>${noEsc(g.status_novo || '')}</strong>${g.tipo === 'desfeito' ? ' <em>(desfeito)</em>' : ''}</span><span class="no-h-quais">${quais}</span>${g.observacao ? `<q>${noEsc(g.observacao)}</q>` : ''}`;
+    } else if (g.tipo === 'obs') {
+      txt = `<q>${noEsc(g.observacao || '')}</q>`;
+    } else {
+      txt = `<span class="no-h-edicao">${noEsc(g.observacao || '')}</span>${g.contratos.length && g.tipo === 'edicao' && /^(Nº|Data)/.test(g.observacao || '') ? `<span class="no-h-quais">${quais}</span>` : ''}`;
+    }
+    return `<li>${txt}<span class="no-h-quem">${noEsc(g.usuario || '')} · ${quando(g.created_at)}</span></li>`;
+  }).join('');
+  return `<aside class="no-hist" aria-labelledby="no-hist-tit">
+      <h2 id="no-hist-tit">Histórico</h2>
+      ${op.observacao ? `<div class="no-hist-nota"><span>Observação da digitação</span><p>${noEsc(op.observacao)}</p></div>` : ''}
+      ${itens ? `<ol class="no-hist-lista">${itens}</ol>` : '<p class="no-hist-vazio">Sem movimentações ainda.</p>'}
+    </aside>`;
+}
+
+// Marca o que mudou em cada contrato e resume no rodapé
+function noAtualizarMudancas() {
+  if (!NovaOp.edicao || !NovaOp.edicao.completo) return;
+  const tela = document.getElementById('nova-operacao');
+  const porId = new Map(NovaOp.edicao.contratos.map(c => [c.id, c]));
+  let status = 0, outros = 0;
+  tela.querySelectorAll('[data-and]').forEach(l => {
+    const c = porId.get(Number(l.dataset.and));
+    const sel = l.querySelector('[data-and-status]');
+    const st = noStatus(sel.value);
+    const prop = l.querySelector('[data-campo$=".numero_proposta"]').value.trim();
+    const dataIn = l.querySelector('input[type="date"]');
+    const mudouSt = st && st.id !== c.status_id;
+    const mudouOutro = prop !== (c.numero_proposta || '') || dataIn.value !== String(c.data_liberacao || '').slice(0, 10);
+    if (mudouSt) status++; else if (mudouOutro) outros++;
+    const diff = l.querySelector('[data-and-diff]');
+    diff.hidden = !mudouSt;
+    if (mudouSt) diff.innerHTML = `${noEsc(c.status)} → <strong>${noEsc(st.nome)}</strong>`;
+    l.classList.toggle('no-and-mudou', !!(mudouSt || mudouOutro));
+    l.querySelector('[data-and-ponto]').style.setProperty('--st', (st && st.cor) || '#52525B');
+    l.querySelector('[data-and-data-wrap]').classList.toggle('no-and-data-off', !noPedeData(st) && !dataIn.value);
+  });
+  const parcSel = tela.querySelector('[data-campo="andamento.parceiro_id"]');
+  const parceiro = parcSel && String(parcSel.value || '') !== String(NovaOp.edicao.op.parceiro_id || '');
+  const obs = String(tela.querySelector('[data-campo="andamento.observacao"]')?.value || '').trim();
+  const partes = [];
+  if (status) partes.push(`<strong>${status} contrato${status > 1 ? 's' : ''}</strong> com status novo`);
+  if (outros) partes.push(`${outros} com nº da proposta ou data corrigidos`);
+  if (parceiro) partes.push('parceiro alterado');
+  if (obs) partes.push('observação nova');
+  const alvo = document.getElementById('no-mudancas');
+  if (alvo) alvo.innerHTML = partes.length ? partes.join(' · ') : 'Nenhuma mudança no andamento';
 }
 
 function noColetarAndamento() {
@@ -521,6 +632,7 @@ function noAoMudar(e) {
     const data = t.closest('[data-and]').querySelector('input[type="date"]');
     if (st && st.nome === 'PAGO' && data && !data.value) data.value = new Date().toISOString().slice(0, 10);
   }
+  noAtualizarMudancas();
   if (NovaOp.tentouSalvar) noValidarEMostrar();
   noAtualizarRodape();
 }
@@ -540,6 +652,15 @@ function noAoClicar(e) {
     return;
   }
   if (acao === 'salvar') return noSalvar();
+  if (acao === 'status-todos') {
+    const v = document.getElementById('no-and-todos-sel')?.value;
+    if (!v) { document.getElementById('no-and-todos-sel')?.focus(); return; }
+    document.querySelectorAll('#nova-operacao [data-and-status]').forEach(sel => {
+      if ([...sel.options].some(o => o.value === v)) { sel.value = v; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    });
+    NovaOp.sujo = true;
+    return;
+  }
   if (['adicionar', 'duplicar', 'remover'].includes(acao)) {
     noLerPorts();
     const i = Number(b.closest('[data-linha]')?.dataset.linha);
@@ -705,6 +826,8 @@ function noValidarEMostrar() {
 
 function noFocarPrimeiroErro() {
   const el = document.querySelector('#nova-operacao [aria-invalid="true"], #nova-operacao .no-erro:not(:empty)');
+  const dig = el && el.closest('details.no-dig');
+  if (dig) dig.open = true;
   if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (el.focus) el.focus({ preventScroll: true }); }
 }
 
@@ -828,6 +951,7 @@ function noPreencherEdicao() {
     if (r) { NovaOp.edicao.refinId = r.id; novo('refin', r); }
   }
   noAtualizarRodape();
+  noAtualizarMudancas();
 }
 
 // ---------------------------------------------------------------------------
