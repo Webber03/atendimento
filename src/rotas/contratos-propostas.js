@@ -272,12 +272,13 @@ router.post('/api/contratos/operacoes/:id/mover', requireAuth, async (req, res) 
     await client.query('BEGIN');
     for (const c of mover) {
       await client.query(
+        // data de liberação só existe em PAGO: fora dele, fica vazia
         `UPDATE contratos SET status_id = $1, status_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP,
-           data_liberacao = COALESCE($2, data_liberacao), numero_proposta = COALESCE($4, numero_proposta) WHERE id = $3`,
-        [destino.id, dataLib, c.id, numeros.get(c.id) || null]);
+           data_liberacao = $2, numero_proposta = COALESCE($4, numero_proposta) WHERE id = $3`,
+        [destino.id, destino.nome === 'PAGO' ? dataLib : null, c.id, numeros.get(c.id) || null]);
       await client.query(
-        `INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'status')`, [c.id, a.op.id, c.status_id, destino.id, req.user.id, obs, lote]);
+        `INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo, data_liberacao_anterior)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'status', $8)`, [c.id, a.op.id, c.status_id, destino.id, req.user.id, obs, lote, c.data_liberacao || null]);
     }
     await client.query('UPDATE contratos_operacoes SET updated_at = CURRENT_TIMESTAMP WHERE id = $1', [a.op.id]);
     await client.query('COMMIT');
@@ -296,7 +297,7 @@ router.post('/api/contratos/lotes/:lote/desfazer', requireAuth, async (req, res)
   const client = await pool.connect();
   try {
     const itens = await dbAll(`
-      SELECT h.contrato_id, h.operacao_id, h.status_anterior_id, h.status_novo_id, h.usuario_id, c.status_id AS atual,
+      SELECT h.contrato_id, h.operacao_id, h.status_anterior_id, h.status_novo_id, h.usuario_id, c.status_id AS atual, h.data_liberacao_anterior,
              (h.created_at >= CURRENT_TIMESTAMP - (? * INTERVAL '1 minute')) AS recente
       FROM contratos_historico h JOIN contratos c ON c.id = h.contrato_id
       WHERE h.lote = ? AND h.tipo = 'status'`, [DESFAZER_MINUTOS, req.params.lote]);
@@ -307,7 +308,7 @@ router.post('/api/contratos/lotes/:lote/desfazer', requireAuth, async (req, res)
     const voltar = itens.filter(i => i.atual === i.status_novo_id);
     await client.query('BEGIN');
     for (const i of voltar) {
-      await client.query('UPDATE contratos SET status_id = $1, status_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [i.status_anterior_id, i.contrato_id]);
+      await client.query('UPDATE contratos SET status_id = $1, status_em = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP, data_liberacao = $3 WHERE id = $2', [i.status_anterior_id, i.contrato_id, i.data_liberacao_anterior || null]);
       await client.query(
         `INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, tipo)
          VALUES ($1, $2, $3, $4, $5, 'Movimento desfeito', 'status')`, [i.contrato_id, i.operacao_id, i.status_novo_id, i.status_anterior_id, req.user.id]);
@@ -370,8 +371,9 @@ async function planejarAndamento(a, and) {
     const st = statusPorId.get(statusId);
     if (!st || (statusId !== c.status_id && !st.ativo)) { erros.push({ campo: campo('status_id'), mensagem: 'Status inválido.' }); continue; }
     const proposta = e.numero_proposta === undefined ? (c.numero_proposta || null) : ops.texto(e.numero_proposta, 60);
-    const dataLib = e.data_liberacao === undefined ? diaIso(c.data_liberacao) : ops.lerData(e.data_liberacao);
+    let dataLib = e.data_liberacao === undefined ? diaIso(c.data_liberacao) : ops.lerData(e.data_liberacao);
     if (dataLib === undefined) { erros.push({ campo: campo('data_liberacao'), mensagem: 'Data inválida.' }); continue; }
+    if (st.nome !== 'PAGO') dataLib = null; // data de liberação só existe em PAGO
     if (st.nome === 'PAGO') {
       if (!proposta) erros.push({ campo: campo('numero_proposta'), mensagem: 'Obrigatório para PAGO.' });
       if (!dataLib) erros.push({ campo: campo('data_liberacao'), mensagem: 'Obrigatória para PAGO.' });
@@ -411,6 +413,7 @@ async function gravarAndamento(client, a, userId, plano) {
     if (mudouStatus) {
       await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
         VALUES ($1, $2, $3, $4, $5, $6, $7, 'status')`, [m.c.id, a.op.id, m.c.status_id, m.st.id, userId, obs, lote]);
+      if (m.c.data_liberacao) await client.query('UPDATE contratos_historico SET data_liberacao_anterior = $1 WHERE contrato_id = $2 AND lote = $3', [m.c.data_liberacao, m.c.id, lote]);
       movidos.add(m.c.id);
     }
   }

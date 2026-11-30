@@ -150,6 +150,8 @@ async function createOperacoesSchema(pool) {
     ADD COLUMN IF NOT EXISTS uf VARCHAR(2)`);
   await pool.query('ALTER TABLE contratos_historico ADD COLUMN IF NOT EXISTS lote VARCHAR(40)');
   await pool.query("ALTER TABLE contratos_historico ADD COLUMN IF NOT EXISTS tipo VARCHAR(12) DEFAULT 'status'");
+  // data de liberação que o contrato tinha antes de sair de PAGO (para o Desfazer devolver)
+  await pool.query('ALTER TABLE contratos_historico ADD COLUMN IF NOT EXISTS data_liberacao_anterior DATE');
   await pool.query('CREATE INDEX IF NOT EXISTS idx_contratos_hist_lote ON contratos_historico(lote)');
   await pool.query('CREATE INDEX IF NOT EXISTS idx_contratos_op_closer ON contratos_operacoes(closer_id)');
   await pool.query('CREATE INDEX IF NOT EXISTS idx_contratos_op_sdr ON contratos_operacoes(sdr_id)');

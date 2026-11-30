@@ -708,8 +708,7 @@ body.ao-aberto .toast { z-index: 10060; }
 .no-and-sel .form-input { padding-left: 28px; }
 .no-and-ponto { position: absolute; left: 11px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: var(--st); pointer-events: none; }
 .no-and-linha input[type="date"] { color-scheme: dark; }
-.no-and-data-off { opacity: 0.4; transition: opacity 160ms ease-out; }
-.no-and-data-off:focus-within, .no-and-data-off:hover { opacity: 1; }
+.no-and-data[hidden] { display: block; visibility: hidden; }
 .no-and-extra { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 12px; }
 
 .no-dig { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; }

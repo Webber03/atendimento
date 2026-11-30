@@ -381,8 +381,8 @@ ${corpoTela}
 // Editar proposta (Operacional e Admin): andamento de cada contrato já gravado
 const noStatus = id => (NovaOp.listas.status || []).find(s => s.id === Number(id));
 const noNomeContrato = c => c.tipo === NO_TIPO_PORT ? `Port nº ${noEsc(c.numero_contrato || '')}` : c.tipo === NO_TIPO_REFIN ? 'Refin da port' : noEsc(c.tipo || 'Contrato');
-// Data de liberação só importa na fase de pagamento (ou se já foi preenchida)
-const noPedeData = st => !!st && st.fase === 'pagamento';
+// Data de liberação só existe em PAGO
+const noPedeData = st => !!st && st.nome === 'PAGO';
 
 function noOpcoesStatus(atualId) {
   const st = NovaOp.listas.status || [];
@@ -408,7 +408,7 @@ function noSecaoAndamento() {
         <div class="no-and-sel"><i class="no-and-ponto" data-and-ponto style="--st:${noEsc(st && st.cor || '#52525B')}"></i><select class="form-input" data-campo="${pre}.status_id" data-and-status aria-label="Status de ${noNomeContrato(c)}">${noOpcoesStatus(c.status_id)}</select></div>
         <span class="no-erro" data-erro="${pre}.status_id" role="alert"></span></div>
       ${noCampo('Nº da proposta no banco', `<input type="text" class="form-input" maxlength="60" data-campo="${pre}.numero_proposta" value="${noEsc(c.numero_proposta || '')}" autocomplete="off">`, `${pre}.numero_proposta`)}
-      <div class="no-and-data ${noPedeData(st) || data ? '' : 'no-and-data-off'}" data-and-data-wrap>
+      <div class="no-and-data" data-and-data-wrap ${noPedeData(st) ? '' : 'hidden'}>
         ${noCampo('Data de liberação', `<input type="date" class="form-input" data-campo="${pre}.data_liberacao" value="${noEsc(data)}">`, `${pre}.data_liberacao`)}
       </div>
     </div>`;
@@ -479,14 +479,15 @@ function noAtualizarMudancas() {
     const prop = l.querySelector('[data-campo$=".numero_proposta"]').value.trim();
     const dataIn = l.querySelector('input[type="date"]');
     const mudouSt = st && st.id !== c.status_id;
-    const mudouOutro = prop !== (c.numero_proposta || '') || dataIn.value !== String(c.data_liberacao || '').slice(0, 10);
+    const dataNova = noPedeData(st) ? dataIn.value : '';
+    const mudouOutro = prop !== (c.numero_proposta || '') || (dataNova !== String(c.data_liberacao || '').slice(0, 10) && !mudouSt);
     if (mudouSt) status++; else if (mudouOutro) outros++;
     const diff = l.querySelector('[data-and-diff]');
     diff.hidden = !mudouSt;
     if (mudouSt) diff.innerHTML = `${noEsc(c.status)} → <strong>${noEsc(st.nome)}</strong>`;
     l.classList.toggle('no-and-mudou', !!(mudouSt || mudouOutro));
     l.querySelector('[data-and-ponto]').style.setProperty('--st', (st && st.cor) || '#52525B');
-    l.querySelector('[data-and-data-wrap]').classList.toggle('no-and-data-off', !noPedeData(st) && !dataIn.value);
+    l.querySelector('[data-and-data-wrap]').hidden = !noPedeData(st);
   });
   const parcSel = tela.querySelector('[data-campo="andamento.parceiro_id"]');
   const parceiro = parcSel && String(parcSel.value || '') !== String(NovaOp.edicao.op.parceiro_id || '');
@@ -506,7 +507,8 @@ function noColetarAndamento() {
   return {
     contratos: [...tela.querySelectorAll('[data-and]')].map(l => {
       const id = Number(l.dataset.and);
-      return { id, status_id: Number(v(`andamento.${id}.status_id`)) || null, numero_proposta: v(`andamento.${id}.numero_proposta`), data_liberacao: v(`andamento.${id}.data_liberacao`) || null };
+      const st = noStatus(v(`andamento.${id}.status_id`));
+      return { id, status_id: st ? st.id : null, numero_proposta: v(`andamento.${id}.numero_proposta`), data_liberacao: noPedeData(st) ? (v(`andamento.${id}.data_liberacao`) || null) : null };
     }),
     parceiro_id: v('andamento.parceiro_id') || null,
     observacao: v('andamento.observacao')
