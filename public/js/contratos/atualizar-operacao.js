@@ -13,7 +13,8 @@ function aoEsc(v) {
 function aoMoeda(v) {
   return v === null || v === undefined || v === '' ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-const aoTravado = c => c.status === 'PAGO' || c.status === 'CANCELADO';
+// PAGO e CANCELADO andam como qualquer status; só não se cancela o que já está cancelado
+const aoTravado = c => AtuOp.modo === 'cancelar' && c.status === 'CANCELADO';
 const aoNomeContrato = c => c.tipo === 'PORTABILIDADE' ? `Port nº ${aoEsc(c.numero_contrato || '')}` : c.tipo === 'REFIN-PORTABILIDADE' ? 'Refin da port' : aoEsc(c.tipo || 'Contrato');
 const aoClasse = s => s === 'PAGO' ? 'ao-st ao-st-pago' : s === 'CANCELADO' ? 'ao-st ao-st-cancelado' : 'ao-st';
 
@@ -186,9 +187,9 @@ function aoListaContratos(cs, ref, comCheck) {
   const visiveis = AtuOp.verTodos || ordenados.length <= AO_LIMITE + 1 ? ordenados : ordenados.slice(0, AO_LIMITE);
   const resto = ordenados.length - visiveis.length;
   const cancelar = AtuOp.modo === 'cancelar';
-  const marcarRot = cancelar ? `Marcar os ${cs.filter(c => !aoTravado(c)).length} que podem` : 'Marcar todos os que podem';
+  const marcarRot = cancelar && cs.some(aoTravado) ? `Marcar os ${cs.filter(c => !aoTravado(c)).length} que podem` : 'Marcar todos';
   const topo = comCheck
-    ? `<div class="ao-lista-topo"><span>${cancelar ? 'Nada vem marcado: escolha os contratos que vão ser cancelados.' : (AtuOp.pre && AtuOp.pre.get(AtuOp.id) ? 'Marcados os que você selecionou na lista.' : 'Marcados os que estão no mesmo status. Desmarque as exceções.')}</span>
+    ? `<div class="ao-lista-topo"><span></span>
        <span><button type="button" class="ao-link" data-acao="marcar-todos">${marcarRot}</button> · <button type="button" class="ao-link" data-acao="desmarcar">Desmarcar</button></span></div>`
     : '';
   const linhas = ordenados.map((c, idx) => {
@@ -222,7 +223,7 @@ function aoHistorico(h) {
 
 // PAGO exige o nº da proposta no banco: campo para cada contrato que ainda não tem
 function aoCamposProposta(cs) {
-  const sem = cs.filter(c => !aoTravado(c) && !String(c.numero_proposta || '').trim());
+  const sem = cs.filter(c => c.status !== 'PAGO' && !String(c.numero_proposta || '').trim());
   if (!sem.length) return '';
   return `<div class="ao-propostas" id="ao-propostas"><strong>Nº da proposta no banco <abbr title="obrigatório">*</abbr></strong>
     ${sem.map(c => `<label class="ao-propostas-linha" data-linha-proposta="${c.id}"><span>${aoNomeContrato(c)} · ${aoEsc(c.banco || '')}</span><input type="text" class="form-input" maxlength="60" data-proposta="${c.id}" aria-label="Nº da proposta de ${aoNomeContrato(c)}"></label>`).join('')}
@@ -254,7 +255,7 @@ function aoAtualizarContagem() {
     if (r) r.innerHTML = `<strong>Como a operação fica depois</strong>
       <span><strong class="ao-vermelho">${marc.size} contrato${marc.size !== 1 ? 's' : ''}</strong> passa${marc.size !== 1 ? 'm' : ''} para CANCELADO</span>
       ${continuam ? `<span><strong>${continuam} contrato${continuam !== 1 ? 's' : ''}</strong> ${continuam !== 1 ? 'continuam como estão' : 'continua como está'}</span>` : ''}
-      ${encerrados ? `<span><strong>${encerrados} contrato${encerrados !== 1 ? 's' : ''}</strong> já estava${encerrados !== 1 ? 'm' : ''} encerrado${encerrados !== 1 ? 's' : ''} e não muda${encerrados !== 1 ? 'm' : ''}</span>` : ''}`;
+      ${encerrados ? `<span><strong>${encerrados} contrato${encerrados !== 1 ? 's' : ''}</strong> já estava${encerrados !== 1 ? 'm' : ''} cancelado${encerrados !== 1 ? 's' : ''} e não muda${encerrados !== 1 ? 'm' : ''}</span>` : ''}`;
     const b = document.getElementById('ao-btn-cancelar');
     if (b) { b.textContent = n ? `Cancelar ${n} contrato${n > 1 ? 's' : ''}` : 'Marque os contratos'; b.disabled = !n || AtuOp.salvando; }
     return;
