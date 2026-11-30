@@ -97,7 +97,7 @@ function renderContratosDoLead() {
           <span class="lc-op-sub">${lcEsc(op.produto || '')} · digitada em ${lcData(op.created_at)}${op.criado_por ? ' por ' + lcEsc(op.criado_por) : ''}${op.digitador && op.digitador !== op.criado_por ? ' · digitador ' + lcEsc(op.digitador) : ''}</span>
         </div>
         <div class="lc-op-acoes">
-          ${op.pode_mover ? `<button type="button" class="lc-acao" onclick="abrirAtualizarOperacao(${op.id}, { modo: 'editar' })"><i data-lucide="pencil"></i> Editar proposta</button>` : op.pode_editar ? `<button type="button" class="lc-acao" onclick="abrirEdicaoOperacao(${op.id})"><i data-lucide="pencil"></i> Editar digitação</button>` : ''}
+          ${op.pode_editar ? `<button type="button" class="lc-acao" onclick="abrirEdicaoOperacao(${op.id})"><i data-lucide="pencil"></i> Editar proposta</button>` : ''}
           ${op.pode_mover ? `<button type="button" class="lc-acao lc-acao-forte" onclick="abrirAtualizarOperacao(${op.id})">Atualizar operação</button>` : ''}
         </div>
       </div>

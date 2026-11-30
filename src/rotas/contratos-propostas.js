@@ -344,8 +344,8 @@ router.put('/api/contratos/operacoes/:id/parceiro', requireAuth, async (req, res
 });
 
 // ---------------------------------------------------------------------------
-// PUT /api/contratos/operacoes/:id/edicao — Editar proposta: status, nº da proposta
-// e data de liberação de cada contrato, parceiro e observação. Só Operacional e Admin.
+// Andamento na Editar proposta (só Operacional e Admin): status, nº da proposta e
+// data de liberação de cada contrato, parceiro e observação (vai para o histórico).
 // ---------------------------------------------------------------------------
 const diaIso = d => {
   if (!d) return null;
@@ -354,96 +354,84 @@ const diaIso = d => {
 };
 const diaBr = s => (s ? s.split('-').reverse().join('/') : 'vazio');
 
-router.put('/api/contratos/operacoes/:id/edicao', requireAuth, async (req, res) => {
-  if (!podeMoverStatus(req.user)) return res.status(403).json({ error: 'Só Operacional e Admin editam a proposta.' });
-  const client = await pool.connect();
-  try {
-    const a = await acessoOperacao(req.user, req.params.id);
-    if (a.erro) return res.status(a.erro[0]).json({ error: a.erro[1] });
-    const statusPorId = new Map((await dbAll('SELECT id, nome, ativo FROM contratos_status')).map(s => [s.id, s]));
-    const daOp = new Map(a.contratos.map(c => [c.id, c]));
-    const enviados = Array.isArray(req.body.contratos) ? req.body.contratos : [];
-    const erros = [];
-    const mudancas = [];
-    for (const e of enviados) {
-      const c = daOp.get(Number(e && e.id));
-      if (!c) return res.status(400).json({ error: 'Algum contrato não é desta operação.' });
-      const statusId = e.status_id ? Number(e.status_id) : c.status_id;
-      const st = statusPorId.get(statusId);
-      if (!st || (statusId !== c.status_id && !st.ativo)) { erros.push({ contrato_id: c.id, campo: 'status_id', mensagem: 'Status inválido.' }); continue; }
-      const proposta = e.numero_proposta === undefined ? (c.numero_proposta || null) : ops.texto(e.numero_proposta, 60);
-      let dataLib = e.data_liberacao === undefined ? diaIso(c.data_liberacao) : ops.lerData(e.data_liberacao);
-      if (dataLib === undefined) { erros.push({ contrato_id: c.id, campo: 'data_liberacao', mensagem: 'Data de liberação inválida.' }); continue; }
-      if (st.nome === 'PAGO') {
-        if (!proposta) erros.push({ contrato_id: c.id, campo: 'numero_proposta', mensagem: 'Informe o nº da proposta no banco para marcar como PAGO.' });
-        if (!dataLib) erros.push({ contrato_id: c.id, campo: 'data_liberacao', mensagem: 'Informe a data de liberação para marcar como PAGO.' });
-      }
-      const antesData = diaIso(c.data_liberacao);
-      const m = { c, st, proposta, dataLib, notas: [] };
-      if ((c.numero_proposta || null) !== proposta) m.notas.push(`Nº da proposta: ${c.numero_proposta || 'vazio'} para ${proposta || 'vazio'}`);
-      if (antesData !== dataLib) m.notas.push(`Data de liberação: ${diaBr(antesData)} para ${diaBr(dataLib)}`);
-      if (statusId !== c.status_id || m.notas.length) mudancas.push(m);
+async function planejarAndamento(a, and) {
+  const statusPorId = new Map((await dbAll('SELECT id, nome, ativo FROM contratos_status')).map(s => [s.id, s]));
+  const daOp = new Map(a.contratos.map(c => [c.id, c]));
+  const erros = [];
+  const mudancas = [];
+  const propostas = new Map(); // nº da proposta final de cada contrato enviado
+  for (const e of Array.isArray(and.contratos) ? and.contratos : []) {
+    const c = daOp.get(Number(e && e.id));
+    if (!c) return { erroGeral: 'Algum contrato não é desta operação.' };
+    const campo = k => `andamento.${c.id}.${k}`;
+    const statusId = e.status_id ? Number(e.status_id) : c.status_id;
+    const st = statusPorId.get(statusId);
+    if (!st || (statusId !== c.status_id && !st.ativo)) { erros.push({ campo: campo('status_id'), mensagem: 'Status inválido.' }); continue; }
+    const proposta = e.numero_proposta === undefined ? (c.numero_proposta || null) : ops.texto(e.numero_proposta, 60);
+    const dataLib = e.data_liberacao === undefined ? diaIso(c.data_liberacao) : ops.lerData(e.data_liberacao);
+    if (dataLib === undefined) { erros.push({ campo: campo('data_liberacao'), mensagem: 'Data inválida.' }); continue; }
+    if (st.nome === 'PAGO') {
+      if (!proposta) erros.push({ campo: campo('numero_proposta'), mensagem: 'Obrigatório para PAGO.' });
+      if (!dataLib) erros.push({ campo: campo('data_liberacao'), mensagem: 'Obrigatória para PAGO.' });
     }
-    if (erros.length) return res.status(400).json({ error: erros.length === 1 ? erros[0].mensagem : `${erros.length} campos para corrigir.`, erros });
-
-    let parceiro;
-    if (req.body.parceiro_id !== undefined) {
-      const pid = Number(req.body.parceiro_id) || null;
-      if (pid) {
-        parceiro = await dbGet("SELECT id, nome FROM contratos_listas WHERE id = ? AND lista = 'parceiro' AND (ativo = TRUE OR id = ?)", [pid, a.op.parceiro_id || 0]);
-        if (!parceiro) return res.status(400).json({ error: 'Escolha um parceiro da lista.' });
-      } else parceiro = { id: null, nome: null };
-      if (parceiro.id === (a.op.parceiro_id || null)) parceiro = undefined;
-    }
-    const obs = ops.texto(req.body.observacao, 1000);
-    if (!mudancas.length && !parceiro && !obs) return res.status(400).json({ error: 'Nada foi alterado.' });
-
-    const lote = crypto.randomUUID();
-    const movidos = new Set();
-    await client.query('BEGIN');
-    for (const m of mudancas) {
-      const mudouStatus = m.st.id !== m.c.status_id;
-      await client.query(
-        `UPDATE contratos SET status_id = $1, numero_proposta = $2, data_liberacao = $3, updated_at = CURRENT_TIMESTAMP
-           ${mudouStatus ? ', status_em = CURRENT_TIMESTAMP' : ''} WHERE id = $4`, [m.st.id, m.proposta, m.dataLib, m.c.id]);
-      if (m.notas.length) {
-        await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, tipo)
-          VALUES ($1, $2, $3, $3, $4, $5, 'edicao')`, [m.c.id, a.op.id, m.c.status_id, req.user.id, m.notas.join(' · ')]);
-      }
-      if (mudouStatus) {
-        await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, 'status')`, [m.c.id, a.op.id, m.c.status_id, m.st.id, req.user.id, obs, lote]);
-        movidos.add(m.c.id);
-      }
-    }
-    // A observação vale para a operação: fica em cada contrato que não mudou de status
-    if (obs) {
-      for (const c of a.contratos.filter(x => !movidos.has(x.id))) {
-        await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
-          VALUES ($1, $2, $3, $3, $4, $5, $6, 'obs')`, [c.id, a.op.id, c.status_id, req.user.id, obs, lote]);
-      }
-    }
-    if (parceiro) {
-      await client.query('UPDATE contratos_operacoes SET parceiro_id = $1 WHERE id = $2', [parceiro.id, a.op.id]);
-      const primeiro = a.contratos[0];
-      if (primeiro) {
-        await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, tipo)
-          VALUES ($1, $2, $3, $3, $4, $5, 'edicao')`, [primeiro.id, a.op.id, primeiro.status_id, req.user.id, `Parceiro: ${a.op.parceiro || 'nenhum'} para ${parceiro.nome || 'nenhum'}`]);
-      }
-    }
-    await client.query('UPDATE contratos_operacoes SET updated_at = CURRENT_TIMESTAMP WHERE id = $1', [a.op.id]);
-    await client.query('COMMIT');
-    res.json({ alterados: mudancas.length, status_mudados: movidos.size, parceiro: !!parceiro, observacao: !!obs });
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    res.status(500).json({ error: err.message });
-  } finally {
-    client.release();
+    propostas.set(c.id, proposta);
+    const antesData = diaIso(c.data_liberacao);
+    const m = { c, st, proposta, dataLib, notas: [] };
+    if ((c.numero_proposta || null) !== proposta) m.notas.push(`Nº da proposta: ${c.numero_proposta || 'vazio'} para ${proposta || 'vazio'}`);
+    if (antesData !== dataLib) m.notas.push(`Data de liberação: ${diaBr(antesData)} para ${diaBr(dataLib)}`);
+    if (statusId !== c.status_id || m.notas.length) mudancas.push(m);
   }
-});
+  let parceiro;
+  if (and.parceiro_id !== undefined) {
+    const pid = Number(and.parceiro_id) || null;
+    if (pid) {
+      parceiro = await dbGet("SELECT id, nome FROM contratos_listas WHERE id = ? AND lista = 'parceiro' AND (ativo = TRUE OR id = ?)", [pid, a.op.parceiro_id || 0]);
+      if (!parceiro) erros.push({ campo: 'andamento.parceiro_id', mensagem: 'Escolha um parceiro da lista.' });
+    } else parceiro = { id: null, nome: null };
+    if (parceiro && parceiro.id === (a.op.parceiro_id || null)) parceiro = undefined;
+  }
+  return { erros, mudancas, propostas, parceiro, obs: ops.texto(and.observacao, 1000) };
+}
+
+async function gravarAndamento(client, a, userId, plano) {
+  const { mudancas, parceiro, obs } = plano;
+  const lote = crypto.randomUUID();
+  const movidos = new Set();
+  for (const m of mudancas) {
+    const mudouStatus = m.st.id !== m.c.status_id;
+    await client.query(
+      `UPDATE contratos SET status_id = $1, numero_proposta = $2, data_liberacao = $3, updated_at = CURRENT_TIMESTAMP
+         ${mudouStatus ? ', status_em = CURRENT_TIMESTAMP' : ''} WHERE id = $4`, [m.st.id, m.proposta, m.dataLib, m.c.id]);
+    if (m.notas.length) {
+      await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, tipo)
+        VALUES ($1, $2, $3, $3, $4, $5, 'edicao')`, [m.c.id, a.op.id, m.c.status_id, userId, m.notas.join(' · ')]);
+    }
+    if (mudouStatus) {
+      await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, 'status')`, [m.c.id, a.op.id, m.c.status_id, m.st.id, userId, obs, lote]);
+      movidos.add(m.c.id);
+    }
+  }
+  // A observação vale para a operação: fica em cada contrato que não mudou de status
+  if (obs) {
+    for (const c of a.contratos.filter(x => !movidos.has(x.id))) {
+      await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, lote, tipo)
+        VALUES ($1, $2, $3, $3, $4, $5, $6, 'obs')`, [c.id, a.op.id, c.status_id, userId, obs, lote]);
+    }
+  }
+  if (parceiro) {
+    await client.query('UPDATE contratos_operacoes SET parceiro_id = $1 WHERE id = $2', [parceiro.id, a.op.id]);
+    const primeiro = a.contratos[0];
+    if (primeiro) {
+      await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, status_anterior_id, status_novo_id, usuario_id, observacao, tipo)
+        VALUES ($1, $2, $3, $3, $4, $5, 'edicao')`, [primeiro.id, a.op.id, primeiro.status_id, userId, `Parceiro: ${a.op.parceiro || 'nenhum'} para ${parceiro.nome || 'nenhum'}`]);
+    }
+  }
+  return { status_mudados: movidos.size };
+}
 
 // ---------------------------------------------------------------------------
-// PUT /api/contratos/operacoes/:id — Editar digitação (mesmo corpo da Nova operação,
+// PUT /api/contratos/operacoes/:id — Editar proposta (mesmo corpo da Nova operação,
 // cada contrato existente com "id"). Formato não muda. Contrato só sai se ainda
 // estiver no status inicial; depois disso, cancela-se.
 // ---------------------------------------------------------------------------
@@ -479,6 +467,17 @@ router.put('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
     }
     const existentes = new Map(a.contratos.map(c => [c.id, c]));
     ids = ids.map(i => (i && existentes.has(Number(i)) ? Number(i) : null));
+    // Portabilidade não tem campo de nº da proposta na tela: mantém o gravado
+    const fontes = a.op.formato === 'unico' ? [corpo.contrato] : [...(corpo.portabilidades || []).slice(0, 30), ...(a.op.formato === 'port_refin' ? [corpo.refin] : [])];
+    linhas.forEach((l, i) => { if (ids[i] && fontes[i] && fontes[i].numero_proposta === undefined) l.numero_proposta = existentes.get(ids[i]).numero_proposta || null; });
+    let plano = null;
+    if (corpo.andamento) {
+      if (!podeMoverStatus(req.user)) return res.status(403).json({ error: 'Só Operacional e Admin mudam status, data de liberação e parceiro.' });
+      plano = await planejarAndamento(a, corpo.andamento);
+      if (plano.erroGeral) return res.status(400).json({ error: plano.erroGeral });
+      erros.push(...plano.erros);
+      linhas.forEach((l, i) => { if (ids[i] && plano.propostas.has(ids[i])) l.numero_proposta = plano.propostas.get(ids[i]); });
+    }
     const removidos = a.contratos.filter(c => !ids.includes(c.id));
     removidos.forEach(c => {
       if (!c.inicial) erros.push({ campo: 'portabilidades', mensagem: `O contrato ${c.numero_contrato || c.tipo} já está em ${c.status}: cancele em vez de remover.` });
@@ -525,12 +524,19 @@ router.put('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
     }
     if (alterados) resumo.unshift(`${alterados} contrato${alterados > 1 ? 's' : ''} alterado${alterados > 1 ? 's' : ''}`);
     if (novos) resumo.push(`${novos} incluído${novos > 1 ? 's' : ''}`);
-    if (primeiroId) {
+    if (primeiroId && resumo.length) {
       await client.query(`INSERT INTO contratos_historico (contrato_id, operacao_id, usuario_id, observacao, tipo)
-        VALUES ($1, $2, $3, $4, 'edicao')`, [primeiroId, a.op.id, req.user.id, 'Proposta editada' + (resumo.length ? ': ' + resumo.join(', ') : '')]);
+        VALUES ($1, $2, $3, $4, 'edicao')`, [primeiroId, a.op.id, req.user.id, 'Proposta editada: ' + resumo.join(', ')]);
+    }
+    let andamento = null;
+    if (plano) {
+      // contratos removidos nesta edição não recebem andamento
+      a.contratos = a.contratos.filter(c => ids.includes(c.id));
+      plano.mudancas = plano.mudancas.filter(m => ids.includes(m.c.id));
+      andamento = await gravarAndamento(client, a, req.user.id, plano);
     }
     await client.query('COMMIT');
-    res.json({ id: a.op.id, codigo: ops.codigoOperacao(a.op.id), alterados, novos, removidos: removidos.length });
+    res.json({ id: a.op.id, codigo: ops.codigoOperacao(a.op.id), alterados, novos, removidos: removidos.length, status_mudados: andamento ? andamento.status_mudados : 0 });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     res.status(500).json({ error: err.message });

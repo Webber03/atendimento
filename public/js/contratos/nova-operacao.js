@@ -10,7 +10,7 @@ const NovaOp = {
   tentouSalvar: false,
   salvando: false,
   sujo: false,
-  edicao: null,      // { id, codigo, contratoId, refinId, aoSalvar } quando é "Editar digitação"
+  edicao: null,      // { id, codigo, contratoId, refinId, aoSalvar, completo } quando é "Editar proposta"
   leitura: null,     // resultado de "ler documentos do lead"
   refinDoc: null,    // nome do banco de destino no espelho, quando não foi reconhecido
   cabecalho: null,   // dados do cliente quando não vêm do modal do lead
@@ -73,7 +73,7 @@ async function abrirNovaOperacaoAvulsa(opcoes = {}) {
   return noAbrir(null);
 }
 
-// Editar digitação: mesma tela, preenchida com a operação gravada
+// Editar proposta: mesma tela, preenchida com a operação gravada
 async function abrirEdicaoOperacao(opId, opcoes = {}) {
   let d;
   try {
@@ -86,7 +86,8 @@ async function abrirEdicaoOperacao(opId, opcoes = {}) {
     return;
   }
   const op = d.operacao;
-  NovaOp.edicao = { id: op.id, codigo: op.codigo, op, contratos: d.contratos, aoSalvar: opcoes.aoSalvar || null };
+  // Operacional e Admin também mudam o andamento: status, nº da proposta, data de liberação, parceiro
+  NovaOp.edicao = { id: op.id, codigo: op.codigo, op, contratos: d.contratos, historico: d.historico || [], aoSalvar: opcoes.aoSalvar || null, completo: !!d.permissoes.pode_mover };
   NovaOp.avulsa = null;
   NovaOp.cabecalho = {
     nome: op.cliente || 'Cliente',
@@ -248,13 +249,14 @@ function noRenderTela() {
   const bancos = noAtivos('banco').map(b => `<option value="${noEsc(b.nome)}"></option>`).join('');
   const inicial = (NovaOp.listas.status || []).find(s => s.inicial);
 
+  tela.classList.toggle('no-completo', !!(NovaOp.edicao && NovaOp.edicao.completo));
   tela.innerHTML = `
   <datalist id="no-bancos">${bancos}</datalist>
   <div class="no-corpo">
     <header class="no-topo">
       <div>
-        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar digitação · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
-        <p>${NovaOp.edicao ? 'Corrija o que for preciso. Contratos novos entram em AGUARDANDO RECEPÇÃO; os que já andaram mantêm o status.' : 'O cliente é digitado uma vez; cada linha vira um contrato com status próprio, todos ligados a esta operação.'}</p>
+        <h1 id="no-titulo" tabindex="-1">${NovaOp.edicao ? `Editar proposta · ${noEsc(NovaOp.edicao.codigo)} · ${noEsc(lead.nome)}` : `Nova operação · ${noEsc(lead.nome)}`}</h1>
+        ${NovaOp.edicao ? '' : '<p>O cliente é digitado uma vez; cada linha vira um contrato com status próprio, todos ligados a esta operação.</p>'}
       </div>
       <button type="button" class="no-fechar" data-acao="fechar" aria-label="Fechar sem salvar"><i data-lucide="x"></i></button>
     </header>
@@ -320,6 +322,7 @@ function noRenderTela() {
     </section>
 
     <div id="no-formato-area"></div>
+    ${NovaOp.edicao && NovaOp.edicao.completo ? noSecaoAndamento() : ''}
 
     <section class="no-sec">
       ${noCampo('Observações sobre a operação', `<textarea class="form-input" rows="2" maxlength="2000" data-campo="observacao"></textarea>`, 'observacao')}
@@ -339,6 +342,48 @@ function noRenderTela() {
   </footer>`;
 
   noRenderFormato();
+}
+
+// Editar proposta (Operacional e Admin): andamento de cada contrato já gravado
+function noSecaoAndamento() {
+  const { op, contratos } = NovaOp.edicao;
+  const st = NovaOp.listas.status || [];
+  const opcoes = c => (NovaOp.listas.fases || []).map(f => {
+    const doGrupo = st.filter(s => s.fase === f.chave && (s.ativo || s.id === c.status_id));
+    return doGrupo.length ? `<optgroup label="${noEsc(f.nome)}">${doGrupo.map(s => `<option value="${s.id}" ${s.id === c.status_id ? 'selected' : ''}>${noEsc(s.nome)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  const nome = c => c.tipo === NO_TIPO_PORT ? `Port nº ${noEsc(c.numero_contrato || '')}` : c.tipo === NO_TIPO_REFIN ? 'Refin da port' : noEsc(c.tipo || 'Contrato');
+  const linhas = contratos.map(c => {
+    const pre = `andamento.${c.id}`;
+    return `<div class="no-and-linha" data-and="${c.id}">
+      <div class="no-and-contrato"><strong>${nome(c)}</strong><span>${noEsc(c.banco || '—')}${c.parcela != null ? ' · parcela R$ ' + noMoeda(c.parcela) : ''}</span></div>
+      ${noCampo('Status', `<select class="form-input" data-campo="${pre}.status_id" data-and-status>${opcoes(c)}</select>`, `${pre}.status_id`)}
+      ${noCampo('Nº da proposta no banco', `<input type="text" class="form-input" maxlength="60" data-campo="${pre}.numero_proposta" value="${noEsc(c.numero_proposta || '')}" autocomplete="off">`, `${pre}.numero_proposta`)}
+      ${noCampo('Data de liberação', `<input type="date" class="form-input" data-campo="${pre}.data_liberacao" value="${noEsc(String(c.data_liberacao || '').slice(0, 10))}">`, `${pre}.data_liberacao`)}
+    </div>`;
+  }).join('');
+  const parceiros = noAtivos('parceiro').concat((NovaOp.listas.parceiro || []).filter(x => !x.ativo && x.id === op.parceiro_id));
+  return `<section class="no-sec" aria-labelledby="no-sec-and">
+      <h2 id="no-sec-and">Andamento</h2>
+      <div class="no-and-lista">${linhas}</div>
+      <div class="no-and-extra">
+        ${noCampo('Parceiro', `<select class="form-input" data-campo="andamento.parceiro_id"><option value="">—</option>${parceiros.map(x => `<option value="${x.id}" ${x.id === op.parceiro_id ? 'selected' : ''}>${noEsc(x.nome)}</option>`).join('')}</select>`, 'andamento.parceiro_id')}
+        ${noCampo('Observação', '<input type="text" class="form-input" maxlength="1000" data-campo="andamento.observacao" autocomplete="off">', 'andamento.observacao')}
+      </div>
+    </section>`;
+}
+
+function noColetarAndamento() {
+  const tela = document.getElementById('nova-operacao');
+  const v = campo => tela.querySelector(`[data-campo="${campo}"]`)?.value ?? '';
+  return {
+    contratos: [...tela.querySelectorAll('[data-and]')].map(l => {
+      const id = Number(l.dataset.and);
+      return { id, status_id: Number(v(`andamento.${id}.status_id`)) || null, numero_proposta: v(`andamento.${id}.numero_proposta`), data_liberacao: v(`andamento.${id}.data_liberacao`) || null };
+    }),
+    parceiro_id: v('andamento.parceiro_id') || null,
+    observacao: v('andamento.observacao')
+  };
 }
 
 function noLinhaPort(p, i) {
@@ -471,6 +516,11 @@ function noAoMudar(e) {
     t.closest('.no-seg').querySelectorAll('label').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
   }
   if (t.dataset.campo === 'contrato.tipo_id') noRenderContratoUnico();
+  if (t.matches('[data-and-status]')) {
+    const st = (NovaOp.listas.status || []).find(s => s.id === Number(t.value));
+    const data = t.closest('[data-and]').querySelector('input[type="date"]');
+    if (st && st.nome === 'PAGO' && data && !data.value) data.value = new Date().toISOString().slice(0, 10);
+  }
   if (NovaOp.tentouSalvar) noValidarEMostrar();
   noAtualizarRodape();
 }
@@ -546,6 +596,12 @@ function noColetar() {
     corpo.portabilidades = NovaOp.ports.map(p => ({ id: p.id, banco_id: noBancoId(p.banco), banco_nome_doc: p.doc || undefined, numero_contrato: p.numero_contrato, parcela: p.parcela, prazo_restante: p.prazo_restante, saldo_devedor: p.saldo_devedor }));
     if (NovaOp.formato === 'port_refin') corpo.refin = { id: NovaOp.edicao ? NovaOp.edicao.refinId : undefined, banco_nome_doc: NovaOp.refinDoc || undefined, ...novo('refin') };
   }
+  if (NovaOp.edicao && NovaOp.edicao.completo) {
+    corpo.andamento = noColetarAndamento();
+    // o nº da proposta fica no Andamento; refin e contrato único usam o mesmo valor
+    const porId = new Map(corpo.andamento.contratos.map(c => [c.id, c.numero_proposta]));
+    [corpo.contrato, corpo.refin].forEach(c => { if (c && c.id && porId.has(c.id)) c.numero_proposta = porId.get(c.id); });
+  }
   return corpo;
 }
 
@@ -607,6 +663,14 @@ function noValidar(corpo) {
     });
     if (corpo.formato === 'portabilidades' && corpo.portabilidades.length < 2) erros.portabilidades = 'Informe pelo menos 2 portabilidades. Uma sozinha é “Contrato único”.';
     if (corpo.formato === 'port_refin') novo(corpo.refin, 'refin');
+  }
+  if (corpo.andamento) {
+    const pago = (NovaOp.listas.status || []).find(s => s.nome === 'PAGO');
+    corpo.andamento.contratos.forEach(c => {
+      if (!pago || c.status_id !== pago.id) return;
+      if (!String(c.numero_proposta || '').trim()) erros[`andamento.${c.id}.numero_proposta`] = 'Obrigatório para PAGO.';
+      if (!c.data_liberacao) erros[`andamento.${c.id}.data_liberacao`] = 'Obrigatória para PAGO.';
+    });
   }
   return erros;
 }
@@ -694,6 +758,7 @@ async function noSalvar() {
       if (r.alterados) partes.push(`${r.alterados} alterado${r.alterados > 1 ? 's' : ''}`);
       if (r.novos) partes.push(`${r.novos} incluído${r.novos > 1 ? 's' : ''}`);
       if (r.removidos) partes.push(`${r.removidos} removido${r.removidos > 1 ? 's' : ''}`);
+      if (r.status_mudados) partes.push(`${r.status_mudados} com status novo`);
       showToast(`Proposta ${r.codigo} salva${partes.length ? ': ' + partes.join(', ') : ''}.`, 'success');
       if (NovaOp.edicao.aoSalvar) NovaOp.edicao.aoSalvar();
       const leadAberto = !document.getElementById('modal-lead-details')?.classList.contains('hidden');
@@ -714,7 +779,7 @@ async function noSalvar() {
   }
 }
 
-// Preenche a tela com a operação gravada (Editar digitação)
+// Preenche a tela com a operação gravada (Editar proposta)
 function noPreencherEdicao() {
   const { op, contratos } = NovaOp.edicao;
   const tela = document.getElementById('nova-operacao');
