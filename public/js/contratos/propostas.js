@@ -247,7 +247,7 @@ const PP_COLUNAS = [
   { k: 'n_contrato', t: 'Nº contrato', min: 110, w: '120px', grupo: 'Contrato', cel: l => `<span role="cell" class="pp-tab">${ppTxt(l.numero_contrato)}</span>` },
   { k: 'n_proposta', t: 'Nº proposta', min: 110, w: '120px', grupo: 'Contrato', cel: l => `<span role="cell" class="pp-tab">${ppTxt(l.numero_proposta)}</span>` },
   { k: 'status', t: 'Status', min: 170, w: 'minmax(170px, 1.2fr)', grupo: 'Contrato',
-    cel: l => `<span role="cell"><span class="${ppStatusClasse(l.status)}"${stCorAttr(l.status_cor)}>${ppEsc(l.status)}</span>${l.data_liberacao ? ` <small class="pp-liberado">em ${ppData(String(l.data_liberacao).slice(0, 10) + 'T12:00:00')}</small>` : ''}</span>` },
+    cel: l => `<span role="cell"><span class="${ppStatusClasse(l.status)}"${stCorAttr(l.status_cor)}>${ppEsc(l.status)}</span></span>` },
   { k: 'obs', t: 'Observação', min: 100, w: 'minmax(100px, 1.4fr)', grupo: 'Contrato',
     cel: l => `<span role="cell" class="pp-obs"${l.ultima_obs ? ` title="${ppEsc(l.ultima_obs)}"` : ''}>${ppTxt(l.ultima_obs)}</span>` },
   { k: 'data_lib', t: 'Data liberação', min: 100, w: '104px', grupo: 'Contrato', cel: l => `<span role="cell">${ppDataCurta(l.data_liberacao)}</span>` },
