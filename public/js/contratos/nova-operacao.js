@@ -36,7 +36,15 @@ function noValor(v) {
 function noMoeda(n) {
   return Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-const noNovaPort = () => ({ banco: '', numero_contrato: '', parcela: '', prazo_restante: '', saldo_devedor: '' });
+const noNovaPort = () => ({ banco: '', tabela_id: '', numero_contrato: '', parcela: '', prazo_restante: '', saldo_devedor: '' });
+// Port entra em NORMAL, a não ser que se escolha outra tabela
+const noTabelaPadraoId = () => { const t = noAtivos('tabela').slice().sort((a, b) => a.id - b.id); return String((t.find(x => x.nome === 'NORMAL') || t[0] || {}).id || ''); };
+function noSelectTabela(campo, selecionado, attrs = '') {
+  const sel = String(selecionado || noTabelaPadraoId());
+  const itens = noAtivos('tabela').slice().sort((a, b) => a.id - b.id);
+  const extra = selecionado && !itens.some(t => String(t.id) === sel) ? (NovaOp.listas.tabela || []).filter(t => String(t.id) === sel) : [];
+  return `<select class="form-input" data-campo="${campo}" ${attrs}>${itens.concat(extra).map(t => `<option value="${t.id}" ${String(t.id) === sel ? 'selected' : ''}>${noEsc(t.nome)}</option>`).join('')}</select>`;
+}
 
 function noAtivos(lista) {
   return (NovaOp.listas?.[lista] || []).filter(i => i.ativo);
@@ -86,8 +94,13 @@ async function abrirEdicaoOperacao(opId, opcoes = {}) {
     return;
   }
   const op = d.operacao;
+  let consultores = [];
+  if (d.permissoes.pode_mover) {
+    try { consultores = (await fetchWithAuth('/api/contratos/avulsa/consultores').then(r => r.json())).consultores || []; } catch (e) { consultores = []; }
+    if (op.closer_id && !consultores.some(u => u.id === op.closer_id)) consultores.unshift({ id: op.closer_id, nome: op.consultor || 'Consultor atual' });
+  }
   // Operacional e Admin também mudam o andamento: status, nº da proposta, data de liberação, parceiro
-  NovaOp.edicao = { id: op.id, codigo: op.codigo, op, contratos: d.contratos, historico: d.historico || [], aoSalvar: opcoes.aoSalvar || null, completo: !!d.permissoes.pode_mover };
+  NovaOp.edicao = { id: op.id, codigo: op.codigo, op, contratos: d.contratos, historico: d.historico || [], aoSalvar: opcoes.aoSalvar || null, completo: !!d.permissoes.pode_mover, consultores };
   NovaOp.avulsa = null;
   NovaOp.cabecalho = {
     nome: op.cliente || 'Cliente',
@@ -109,7 +122,7 @@ async function noAbrir(leadId) {
   if (NovaOp.edicao) {
     const brl = v => (v === null || v === undefined || v === '' ? '' : noMoeda(v));
     const ports = NovaOp.edicao.contratos.filter(c => c.tipo === NO_TIPO_PORT && NovaOp.formato !== 'unico');
-    if (ports.length) NovaOp.ports = ports.map(c => ({ id: c.id, status: c.status, banco: c.banco || '', numero_contrato: c.numero_contrato || '', parcela: brl(c.parcela), prazo_restante: c.prazo_restante ?? '', saldo_devedor: brl(c.saldo_devedor) }));
+    if (ports.length) NovaOp.ports = ports.map(c => ({ id: c.id, status: c.status, banco: c.banco || '', tabela_id: c.tabela_id ? String(c.tabela_id) : '', numero_contrato: c.numero_contrato || '', parcela: brl(c.parcela), prazo_restante: c.prazo_restante ?? '', saldo_devedor: brl(c.saldo_devedor) }));
   }
   try {
     const [listas, digitadores, dadosCli] = await Promise.all([
@@ -267,8 +280,11 @@ function noRenderTela() {
       ${NovaOp.avulsa ? noCamposClienteAvulso() : `<div class="no-tiles">
         <div class="no-tile"><span>Nome</span><strong>${noEsc(lead.nome)}</strong></div>
         <div class="no-tile"><span>CPF</span><strong>${noEsc(lead.cpf || '—')}</strong></div>
-        <div class="no-tile"><span>Celular</span><strong>${noEsc(lead.celular || '—')}</strong></div>
-        <div class="no-tile"><span>Consultor${lead.sdr ? ' · SDR' : ''}</span><strong>${noEsc(lead.consultor || '—')}${lead.sdr ? ' · ' + noEsc(lead.sdr) : ''}</strong></div>
+        ${NovaOp.edicao ? noCampo('Celular', `<input type="text" inputmode="tel" class="form-input" data-campo="telefone" maxlength="30" value="${noEsc(NovaOp.edicao.op.telefone || '')}" autocomplete="off">`, 'telefone', true)
+          : `<div class="no-tile"><span>Celular</span><strong>${noEsc(lead.celular || '—')}</strong></div>`}
+        ${NovaOp.edicao && NovaOp.edicao.completo
+          ? noCampo('Consultor', `<select class="form-input" data-campo="consultor_id">${NovaOp.edicao.consultores.map(u => `<option value="${u.id}" ${u.id === NovaOp.edicao.op.closer_id ? 'selected' : ''}>${noEsc(u.nome)}</option>`).join('')}</select>`, 'consultor_id', true)
+          : `<div class="no-tile"><span>Consultor${lead.sdr ? ' · SDR' : ''}</span><strong>${noEsc(lead.consultor || '—')}${lead.sdr ? ' · ' + noEsc(lead.sdr) : ''}</strong></div>`}
       </div>`}
       <div class="no-grid-cli">
         ${noCampo('Data de nascimento', `<input type="date" class="form-input" data-campo="data_nascimento" autocomplete="off">`, 'data_nascimento', true)}
@@ -385,7 +401,7 @@ function noSecaoAndamento() {
     return `<div class="no-and-linha" data-and="${c.id}">
       <div class="no-and-contrato">
         <strong>${noNomeContrato(c)}</strong>
-        <span>${noEsc(c.banco || '—')}${c.parcela != null ? ' · parcela R$ ' + noMoeda(c.parcela) : ''}</span>
+        <span>${noEsc(c.banco || '—')}${c.tabela ? ' · ' + noEsc(c.tabela) : ''}${c.parcela != null ? ' · parcela R$ ' + noMoeda(c.parcela) : ''}</span>
         <span class="no-and-diff" data-and-diff hidden></span>
       </div>
       <div class="no-lb no-and-st" data-wrap="${pre}.status_id"><span>Status</span>
@@ -507,6 +523,7 @@ function noLinhaPort(p, i) {
   return `<div class="no-row ${dicas.length ? 'no-row-aviso' : ''}" role="row" data-linha="${i}" data-id="${p.id || ''}" data-status="${noEsc(p.status || '')}" data-doc="${noEsc(p.doc || '')}" data-sem-numero="${p.semNumero ? '1' : ''}">
     <span role="cell" class="no-idx" ${p.status ? `title="${noEsc(p.status)}"` : ''}>${i + 1}${p.status && p.status !== 'AGUARDANDO RECEPÇÃO' ? '<i class="no-andou" aria-label="já andou: ' + noEsc(p.status) + '"></i>' : ''}</span>
     ${cel('banco_id', `<input type="text" class="form-input" list="no-bancos" data-port="banco" data-campo="${pre}.banco_id" value="${noEsc(p.banco)}" placeholder="Buscar banco…" aria-label="Banco de origem da linha ${i + 1}">`)}
+    ${cel('tabela_id', noSelectTabela(`${pre}.tabela_id`, p.tabela_id, `data-port="tabela_id" aria-label="Tabela da linha ${i + 1}"`))}
     ${cel('numero_contrato', `<input type="text" class="form-input" data-port="numero_contrato" data-campo="${pre}.numero_contrato" value="${noEsc(p.numero_contrato)}" maxlength="60" aria-label="Nº do contrato da linha ${i + 1}">`)}
     ${cel('parcela', `<input type="text" inputmode="decimal" class="form-input" data-moeda data-port="parcela" data-campo="${pre}.parcela" value="${noEsc(p.parcela)}" placeholder="0,00" aria-label="Parcela da linha ${i + 1}">`)}
     ${cel('prazo_restante', `<input type="text" inputmode="numeric" class="form-input" data-port="prazo_restante" data-campo="${pre}.prazo_restante" value="${noEsc(p.prazo_restante)}" aria-label="Prazo restante da linha ${i + 1}">`)}
@@ -555,6 +572,7 @@ function noCamposPortUnica(pre) {
     </div>
     <div class="no-grid4">
       ${noCampo('Saldo devedor', `<input type="text" inputmode="decimal" class="form-input" data-moeda data-campo="${pre}.saldo_devedor" placeholder="0,00">`, `${pre}.saldo_devedor`, true)}
+      ${noCampo('Tabela', noSelectTabela(`${pre}.tabela_id`), `${pre}.tabela_id`)}
       ${noCampo('Nº da proposta no banco', `<input type="text" class="form-input" maxlength="60" data-campo="${pre}.numero_proposta">`, `${pre}.numero_proposta`)}
     </div>`;
 }
@@ -575,7 +593,7 @@ function noRenderFormato() {
         <span class="no-erro no-erro-bloco" data-erro="portabilidades" role="alert"></span>
         <div class="no-tabela" role="table" aria-label="Portabilidades">
           <div class="no-row no-row-head" role="row">
-            <span role="columnheader">#</span><span role="columnheader">Banco de origem *</span><span role="columnheader">Nº do contrato *</span>
+            <span role="columnheader">#</span><span role="columnheader">Banco de origem *</span><span role="columnheader">Tabela</span><span role="columnheader">Nº do contrato *</span>
             <span role="columnheader">Parcela *</span><span role="columnheader">Prazo restante *</span><span role="columnheader">Saldo devedor *</span><span role="columnheader"><span class="no-sr">Ações</span></span>
           </div>
           ${NovaOp.ports.map(noLinhaPort).join('')}
@@ -710,14 +728,16 @@ function noColetar() {
     const tipo = noAtivos('tipo').find(t => String(t.id) === String(tipoId));
     const idUnico = NovaOp.edicao ? NovaOp.edicao.contratoId : undefined;
     corpo.contrato = tipo && tipo.nome === NO_TIPO_PORT
-      ? { id: idUnico, tipo_id: tipoId, banco_id: noBancoId(v('contrato.banco_id')), numero_contrato: v('contrato.numero_contrato'), parcela: v('contrato.parcela'), prazo_restante: v('contrato.prazo_restante'), saldo_devedor: v('contrato.saldo_devedor'), numero_proposta: v('contrato.numero_proposta') }
+      ? { id: idUnico, tipo_id: tipoId, banco_id: noBancoId(v('contrato.banco_id')), numero_contrato: v('contrato.numero_contrato'), tabela_id: v('contrato.tabela_id') || null, parcela: v('contrato.parcela'), prazo_restante: v('contrato.prazo_restante'), saldo_devedor: v('contrato.saldo_devedor'), numero_proposta: v('contrato.numero_proposta') }
       : { id: idUnico, tipo_id: tipoId, ...novo('contrato') };
   } else {
     noLerPorts();
-    corpo.portabilidades = NovaOp.ports.map(p => ({ id: p.id, banco_id: noBancoId(p.banco), banco_nome_doc: p.doc || undefined, numero_contrato: p.numero_contrato, parcela: p.parcela, prazo_restante: p.prazo_restante, saldo_devedor: p.saldo_devedor }));
+    corpo.portabilidades = NovaOp.ports.map(p => ({ id: p.id, banco_id: noBancoId(p.banco), tabela_id: p.tabela_id || null, banco_nome_doc: p.doc || undefined, numero_contrato: p.numero_contrato, parcela: p.parcela, prazo_restante: p.prazo_restante, saldo_devedor: p.saldo_devedor }));
     if (NovaOp.formato === 'port_refin') corpo.refin = { id: NovaOp.edicao ? NovaOp.edicao.refinId : undefined, banco_nome_doc: NovaOp.refinDoc || undefined, ...novo('refin') };
   }
+  if (NovaOp.edicao) corpo.telefone = v('telefone');
   if (NovaOp.edicao && NovaOp.edicao.completo) {
+    if (v('consultor_id')) corpo.consultor_id = Number(v('consultor_id'));
     corpo.andamento = noColetarAndamento();
     // o nº da proposta fica no Andamento; refin e contrato único usam o mesmo valor
     const porId = new Map(corpo.andamento.contratos.map(c => [c.id, c.numero_proposta]));
@@ -784,6 +804,11 @@ function noValidar(corpo) {
     });
     if (corpo.formato === 'portabilidades' && corpo.portabilidades.length < 2) erros.portabilidades = 'Informe pelo menos 2 portabilidades. Uma sozinha é “Contrato único”.';
     if (corpo.formato === 'port_refin') novo(corpo.refin, 'refin');
+  }
+  if (NovaOp.edicao) {
+    const dig = String(corpo.telefone || '').replace(/\D/g, '');
+    if (!dig) erros.telefone = 'Informe o telefone.';
+    else if (dig.length < 10 || dig.length > 13) erros.telefone = 'Telefone inválido.';
   }
   if (corpo.andamento) {
     const pago = (NovaOp.listas.status || []).find(s => s.nome === 'PAGO');
@@ -942,6 +967,7 @@ function noPreencherEdicao() {
     noRenderContratoUnico();
     if (c.tipo === NO_TIPO_PORT) {
       set('contrato.banco_id', c.banco || ''); set('contrato.numero_contrato', c.numero_contrato || '');
+      if (c.tabela_id) set('contrato.tabela_id', c.tabela_id);
       set('contrato.parcela', brl(c.parcela)); set('contrato.prazo_restante', c.prazo_restante ?? '');
       set('contrato.saldo_devedor', brl(c.saldo_devedor)); set('contrato.numero_proposta', c.numero_proposta || '');
     } else novo('contrato', c);

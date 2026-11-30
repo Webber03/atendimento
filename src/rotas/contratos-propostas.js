@@ -220,7 +220,7 @@ router.get('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
         canal_venda_id: op.canal_venda_id, canal_venda: op.canal_venda,
         data_nascimento: op.data_nascimento, cep: op.cep, endereco: op.endereco, cidade: op.cidade, uf: op.uf,
         banco_cliente: op.cli_banco, agencia_cliente: op.cli_agencia, conta_cliente: op.cli_conta,
-        consultor: op.consultor, sdr: op.sdr, criado_por: op.criado_por_nome, created_at: op.created_at
+        closer_id: op.closer_id, consultor: op.consultor, sdr: op.sdr, criado_por: op.criado_por_nome, created_at: op.created_at
       },
       contratos: a.contratos,
       historico,
@@ -478,6 +478,22 @@ router.put('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
       erros.push(...plano.erros);
       linhas.forEach((l, i) => { if (ids[i] && plano.propostas.has(ids[i])) l.numero_proposta = plano.propostas.get(ids[i]); });
     }
+    // Consultor (dono da proposta): só Operacional e Admin trocam
+    let novoConsultor = null;
+    if (corpo.consultor_id !== undefined && Number(corpo.consultor_id) !== a.op.closer_id) {
+      if (!podeMoverStatus(req.user)) return res.status(403).json({ error: 'Só Operacional e Admin trocam o consultor.' });
+      novoConsultor = (await ops.consultoresPermitidos(req.user)).find(u => u.id === Number(corpo.consultor_id));
+      if (!novoConsultor) erros.push({ campo: 'consultor_id', mensagem: 'Escolha um consultor ativo.' });
+    }
+    // Telefone do cliente (fica no cadastro)
+    let novoTelefone;
+    if (corpo.telefone !== undefined) {
+      const t = ops.texto(corpo.telefone, 30);
+      const dig = String(t || '').replace(/\D/g, '');
+      if (!t) erros.push({ campo: 'telefone', mensagem: 'Informe o telefone.' });
+      else if (dig.length < 10 || dig.length > 13) erros.push({ campo: 'telefone', mensagem: 'Telefone inválido.' });
+      else if (t !== (a.op.telefone || '')) novoTelefone = t;
+    }
     const removidos = a.contratos.filter(c => !ids.includes(c.id));
     removidos.forEach(c => {
       if (!c.inicial) erros.push({ campo: 'portabilidades', mensagem: `O contrato ${c.numero_contrato || c.tipo} já está em ${c.status}: cancele em vez de remover.` });
@@ -498,6 +514,15 @@ router.put('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
     await client.query(`UPDATE crm_clientes SET data_nascimento = $1, cep = $2, endereco = $3, cidade = $4, uf = $5,
       updated_at = CURRENT_TIMESTAMP WHERE id = $6`,
       [cli.valores.data_nascimento, cli.valores.cep, cli.valores.endereco, cli.valores.cidade, cli.valores.uf, a.op.cliente_id]);
+    if (novoConsultor) {
+      const eq = await dbGet('SELECT team_id FROM users WHERE id = ?', [novoConsultor.id]);
+      await client.query('UPDATE contratos_operacoes SET closer_id = $1, equipe_closer_id = $2 WHERE id = $3', [novoConsultor.id, (eq && eq.team_id) || null, a.op.id]);
+      resumo.push(`consultor: ${a.op.consultor || 'nenhum'} para ${novoConsultor.nome}`);
+    }
+    if (novoTelefone) {
+      await client.query('UPDATE crm_clientes SET telefone = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', [novoTelefone, a.op.cliente_id]);
+      resumo.push(`telefone: ${a.op.telefone || 'vazio'} para ${novoTelefone}`);
+    }
     for (const c of removidos) {
       await client.query('DELETE FROM contratos WHERE id = $1', [c.id]);
       resumo.push(`removido ${c.numero_contrato || c.tipo}`);

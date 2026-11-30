@@ -52,7 +52,8 @@ async function carregarListas() {
   const itens = await dbAll('SELECT id, lista, nome, ativo FROM contratos_listas');
   const porId = new Map(itens.map(i => [i.id, i]));
   const tipoPorNome = nome => itens.find(i => i.lista === 'tipo' && i.nome === nome);
-  return { porId, tipoPorNome };
+  const tabelaPadrao = itens.find(i => i.lista === 'tabela' && i.nome === 'NORMAL' && i.ativo) || null;
+  return { porId, tipoPorNome, tabelaPadrao };
 }
 
 // Dados do cliente pedidos na digitação (ficam no cadastro do cliente e são reaproveitados)
@@ -223,8 +224,12 @@ function validarOperacao(body, listas) {
     if (!banco) erro(`${prefixo}.banco_id`, 'Escolha o banco de origem da lista.');
     const numero = texto(p.numero_contrato, 60);
     if (!numero) erro(`${prefixo}.numero_contrato`, 'Informe o nº do contrato portado.');
+    // cada port tem a sua tabela (em geral NORMAL; o refin costuma ir em outra)
+    let tabelaId = listas.tabelaPadrao ? listas.tabelaPadrao.id : null;
+    if (p.tabela_id) { const t = tabelaOk(p.tabela_id, `${prefixo}.tabela_id`); tabelaId = t ? t.id : null; }
     return {
       banco_id: banco ? banco.id : null,
+      tabela_id: tabelaId,
       numero_contrato: numero,
       parcela: valorObrig(p.parcela, `${prefixo}.parcela`, 'a parcela'),
       prazo_restante: inteiroObrig(p.prazo_restante, `${prefixo}.prazo_restante`, 'o prazo restante'),
@@ -527,4 +532,4 @@ router.post('/api/contratos/operacoes/avulsa', requireAuth, async (req, res) => 
 });
 
 module.exports = router;
-Object.assign(module.exports, { validarOperacao, validarCliente, validarCanal, lerValor, lerData, texto, codigoOperacao, carregarListas, TIPOS_VENDA });
+Object.assign(module.exports, { consultoresPermitidos, validarOperacao, validarCliente, validarCanal, lerValor, lerData, texto, codigoOperacao, carregarListas, TIPOS_VENDA });
