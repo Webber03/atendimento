@@ -234,6 +234,7 @@ const PP_COLUNAS = [
   { k: 'canal', t: 'Canal de venda', min: 110, w: 'minmax(110px, 0.9fr)', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.canal_venda)}</span>` },
   { k: 'tipo_venda', t: 'Tipo de venda', min: 90, w: '96px', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.tipo_venda)}</span>` },
   { k: 'consultor', t: 'Consultor', min: 90, w: 'minmax(90px, 0.9fr)', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.consultor)}</span>` },
+  { k: 'filial', t: 'Filial', min: 90, w: 'minmax(90px, 0.8fr)', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.filial)}</span>` },
   { k: 'digitador', t: 'Digitador', min: 100, w: 'minmax(100px, 0.9fr)', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.digitador)}</span>` },
   { k: 'parceiro', t: 'Parceiro', min: 100, w: 'minmax(100px, 0.9fr)', grupo: 'Operação', cel: l => `<span role="cell">${ppTxt(l.parceiro)}</span>` },
   { k: 'cliente', t: 'Cliente', min: 120, w: 'minmax(120px, 1.3fr)', grupo: 'Cliente',
@@ -260,7 +261,7 @@ const PP_COLUNAS = [
 ];
 const PP_COL_PADRAO = ['operacao', 'cliente', 'tipo', 'banco', 'consultor', 'status', 'obs', 'parcela', 'saldo_lib'];
 // Ordem na esteira (parecida com a do ProGestor), independente da ordem em que foram marcadas
-const PP_COL_ORDEM = ['operacao', 'digitado', 'n_proposta', 'cliente', 'cpf', 'telefone', 'convenio', 'tipo', 'tabela', 'consultor', 'digitador',
+const PP_COL_ORDEM = ['operacao', 'digitado', 'n_proposta', 'cliente', 'cpf', 'telefone', 'convenio', 'tipo', 'tabela', 'consultor', 'filial', 'digitador',
   'parceiro', 'status', 'obs', 'banco', 'n_contrato', 'parcela', 'prazo', 'prazo_rest', 'taxa', 'saldo', 'liberado', 'saldo_lib', 'data_lib', 'canal', 'tipo_venda'];
 
 function ppColunasEscolhidas() {

@@ -63,12 +63,13 @@ const FROM_CONTRATOS = `
   LEFT JOIN channels chv ON chv.id = o.canal_venda_id
   LEFT JOIN contratos_listas tbl ON tbl.id = c.tabela_id
   LEFT JOIN contratos_listas par ON par.id = o.parceiro_id
-  LEFT JOIN users udg ON udg.id = o.digitador_id`;
+  LEFT JOIN users udg ON udg.id = o.digitador_id
+  LEFT JOIN teams eqc ON eqc.id = o.equipe_closer_id`;
 
 const COLUNAS_CONTRATO = `
   c.id, c.operacao_id, c.ordem, c.numero_contrato, c.numero_proposta, c.parcela, c.prazo_restante,
   c.saldo_devedor, c.prazo, c.taxa, c.valor_liberado, c.data_liberacao, c.status_em, c.updated_at, c.created_at,
-  tbl.nome AS tabela, par.nome AS parceiro, ${nomeUsuario('udg')} AS digitador, o.tipo_venda,
+  tbl.nome AS tabela, par.nome AS parceiro, eqc.name AS filial, ${nomeUsuario('udg')} AS digitador, o.tipo_venda,
   s.id AS status_id, s.nome AS status, s.cor AS status_cor, s.fase, t.nome AS tipo, b.nome AS banco,
   o.formato, o.created_at AS operacao_em, o.lead_id, p.nome AS produto, chv.name AS canal_venda,
   cli.id AS cliente_id, cli.nome AS cliente, cli.cpf, cli.telefone,
@@ -123,8 +124,8 @@ router.get('/api/contratos/propostas', requireAuth, async (req, res) => {
       const esc = v => { const s = v == null ? '' : String(v); return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const num = v => (v == null ? '' : Number(v).toFixed(2).replace('.', ','));
       const dt = v => (v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
-      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Telefone', 'Convênio', 'Canal de venda', 'Tipo', 'Tabela', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor', 'Digitador', 'Parceiro', 'Última observação'];
-      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.telefone, c.produto, c.canal_venda, c.tipo, c.tabela, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor, c.digitador, c.parceiro, c.ultima_obs].map(esc).join(';'));
+      const cab = ['Operação', 'Digitado em', 'Cliente', 'CPF', 'Telefone', 'Convênio', 'Canal de venda', 'Tipo', 'Tabela', 'Banco', 'Nº contrato', 'Nº proposta', 'Parcela', 'Prazo restante', 'Saldo devedor', 'Prazo', 'Valor liberado', 'Data liberação', 'Status', 'Fase', 'Consultor', 'Filial', 'Digitador', 'Parceiro', 'Última observação'];
+      const corpo = linhas.map(c => [ops.codigoOperacao(c.operacao_id), dt(c.operacao_em), c.cliente, c.cpf, c.telefone, c.produto, c.canal_venda, c.tipo, c.tabela, c.banco, c.numero_contrato, c.numero_proposta, num(c.parcela), c.prazo_restante, num(c.saldo_devedor), c.prazo, num(c.valor_liberado), dt(c.data_liberacao), c.status, (FASES.find(x => x.chave === c.fase) || {}).nome, c.consultor, c.filial, c.digitador, c.parceiro, c.ultima_obs].map(esc).join(';'));
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="propostas-digitadas.csv"');
       return res.send('﻿' + [cab.join(';'), ...corpo].join('\r\n'));
@@ -160,7 +161,7 @@ async function carregarOperacao(id) {
   return dbGet(`
     SELECT o.*, cli.nome AS cliente, cli.cpf, cli.telefone, cli.data_nascimento, cli.cep, cli.endereco, cli.cidade, cli.uf,
            cli.banco AS cli_banco, cli.agencia AS cli_agencia, cli.conta AS cli_conta, ch.name AS canal_venda,
-           p.nome AS produto, pa.nome AS parceiro,
+           p.nome AS produto, pa.nome AS parceiro, eqc.name AS filial,
            ${nomeUsuario('uc')} AS consultor, ${nomeUsuario('us')} AS sdr, ${nomeUsuario('ud')} AS digitador,
            ${nomeUsuario('ucr')} AS criado_por_nome
     FROM contratos_operacoes o
@@ -172,6 +173,7 @@ async function carregarOperacao(id) {
     LEFT JOIN users us ON us.id = o.sdr_id
     LEFT JOIN users ud ON ud.id = o.digitador_id
     LEFT JOIN users ucr ON ucr.id = o.criado_por
+    LEFT JOIN teams eqc ON eqc.id = o.equipe_closer_id
     WHERE o.id = ?`, [id]);
 }
 
@@ -220,7 +222,7 @@ router.get('/api/contratos/operacoes/:id', requireAuth, async (req, res) => {
         canal_venda_id: op.canal_venda_id, canal_venda: op.canal_venda,
         data_nascimento: op.data_nascimento, cep: op.cep, endereco: op.endereco, cidade: op.cidade, uf: op.uf,
         banco_cliente: op.cli_banco, agencia_cliente: op.cli_agencia, conta_cliente: op.cli_conta,
-        closer_id: op.closer_id, consultor: op.consultor, sdr: op.sdr, criado_por: op.criado_por_nome, created_at: op.created_at
+        closer_id: op.closer_id, consultor: op.consultor, filial: op.filial, sdr: op.sdr, criado_por: op.criado_por_nome, created_at: op.created_at
       },
       contratos: a.contratos,
       historico,
