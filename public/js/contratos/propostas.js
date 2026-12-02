@@ -3,7 +3,7 @@
 const Propostas = {
   iniciado: false,
   modo: 'lista',           // 'lista' | 'grupo'
-  filtros: { fase: '', status_id: '', busca: '', periodo: 'mes', campo_data: 'subida', de: '', ate: '', closer_id: '', banco_id: '', canal_id: '' },
+  filtros: { fase: '', status_id: '', busca: '', periodo: 'todos', campo_data: 'subida', de: '', ate: '', closer_id: '', banco_id: '', canal_id: '' },
   pagina: 1,
   porPagina: 50,
   dados: null,
@@ -201,7 +201,7 @@ function ppRender() {
   const vazio = Propostas.modo === 'grupo' ? !d.operacoes.length : !d.linhas.length;
   if (vazio) {
     const temFiltro = f.fase || f.status_id || f.busca || f.closer_id || f.banco_id || f.canal_id;
-    alvo.innerHTML = `<p class="pp-vazio">${temFiltro ? 'Nenhum contrato com esses filtros.' : f.campo_data === 'liberacao' ? 'Nenhum contrato liberado (pago) neste período.' : 'Nenhum contrato digitado neste período.'}${f.periodo !== 'todos' ? ' <button type="button" class="pp-link" data-acao="todo-periodo">Ver todo o período</button>' : ''}</p>`;
+    alvo.innerHTML = `<p class="pp-vazio">${temFiltro ? 'Nenhum contrato com esses filtros.' : f.campo_data === 'liberacao' ? (f.periodo === 'todos' ? 'Nenhum contrato liberado (pago).' : 'Nenhum contrato liberado (pago) neste período.') : (f.periodo === 'todos' ? 'Nenhum contrato digitado.' : 'Nenhum contrato digitado neste período.')}${f.periodo !== 'todos' ? ' <button type="button" class="pp-link" data-acao="todo-periodo">Ver todo o período</button>' : ''}</p>`;
   } else {
     alvo.innerHTML = Propostas.modo === 'grupo' ? ppHtmlGrupo(d) : ppHtmlLista(d);
   }
